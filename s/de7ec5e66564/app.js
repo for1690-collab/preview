@@ -959,7 +959,7 @@ function drawMarkers(list) {
   if (sig === S.drawSig && Object.keys(S.markers).length) return;
   S.drawSig = sig;
   // 배율 15 이하이거나 3km·지역 전체를 볼 때는 가격 칩을 숨겨 겹침을 줄인다.
-  const showPrice = zoom >= 15 && S.radius < 3000;   // 3km에서는 칩을 숨긴다
+  const showLabel = zoom >= 14.5 && S.radius < 3000;   // 3km·지역 전체에서는 이름표를 숨긴다
   const cellMin = zoom >= 16 ? 0 : (zoom >= 15 ? 30 : (zoom >= 14 ? 38 : 48));
   const clusterMin = 2;
   const keep = {};
@@ -967,13 +967,15 @@ function drawMarkers(list) {
   const pts = new Map();
   list.forEach((s) => { if (s.y != null && s.c !== 'a') pts.set(s.id, projectAt(s.y, s.x, zoom)); });
   const chipOk = new Set();
-  if (showPrice) {
+  if (showLabel) {
     const placed = [];
     list.filter((s) => pts.has(s.id)).slice()
       .sort((a, b) => (a.dist == null ? 1e12 : a.dist) - (b.dist == null ? 1e12 : b.dist))
       .forEach((s) => {
         const p = pts.get(s.id);
-        const box = { x1: p.x - 26, x2: p.x + 26, y1: p.y - 52, y2: p.y - 22 };
+        const nm = (S.brands[s.b] || {}).short || '';
+        const w = Math.max(40, nm.length * 11 + 16);
+        const box = { x1: p.x - w / 2, x2: p.x + w / 2, y1: p.y - 58, y2: p.y - 32 };
         if (placed.some((q) => !(box.x2 < q.x1 || box.x1 > q.x2 || box.y2 < q.y1 || box.y1 > q.y2))) return;
         placed.push(box); chipOk.add(s.id);
       });
@@ -999,13 +1001,12 @@ function drawMarkers(list) {
     const sel = s.id === S.selectedId;
     const b = S.brands[s.b] || { color: '#999', ink: '#fff' };
     const size = sel ? 40 : 28;
-    const logo = s.p ? '' : brandLogo(b, 96);
-    const pr = (showPrice && (sel || chipOk.has(s.id))) ? mainPrice(s) : null;
+    const pr = sel ? mainPrice(s) : null;
     const chip = pr ? `<span class="mkp">${won(pr.value)}</span>` : '';
-    const inner = logo
-      ? `<img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${logo}" width="${Math.round(size * 0.78)}" height="${Math.round(size * 0.78)}" alt="" loading="eager" decoding="async">`
-      : `<b>${esc((b.initial || '?').slice(0, 2))}</b>`;
-    const html = `<div class="mk2${sel ? ' sel' : ''}" style="--bc:${b.color || '#999'};--bi:${b.ink || '#fff'}" title="${esc(s.n)}"><span class="mkc">${inner}</span>${chip}</div>`;
+    const nm = b.short || b.name || '';
+    const lab = (showLabel && !sel && chipOk.has(s.id)) ? `<span class="mknm">${esc(nm)}</span>` : '';
+    const inner = `<b class="mkm">${esc((b.mark || b.initial || '?').slice(0, 1))}</b>`;
+    const html = `<div class="mk2${sel ? ' sel' : ''}" style="--bc:${b.color || '#999'};--bi:${b.ink || '#fff'}" title="${esc(s.n)}"><span class="mkc">${inner}</span>${lab}${chip}</div>`;
     put(s.id, [s.x, s.y], html, size, 'bottom', sel ? 1500 : 0, () => openDetail(s.id));
   };
   // 줌 배율에 따른 격자 클러스터(라이브러리 없이). 화면 밖으로 나가도 흔들리지 않게 월드 픽셀로 묶는다.
