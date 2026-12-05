@@ -12,6 +12,10 @@
 (function () {
   'use strict';
 
+  /* 빌드 식별자 — enc 주소에 붙여 캐시 키를 빌드마다 바꾼다(빌드 스크립트가 ?v=NNN 값을 넣는다).
+     같은 enc 경로에 빌드마다 다른 바이트가 올라가므로, 이 값이 없으면 사파리가 옛 암호문을 캐시에서 물고 와 복호화에 실패한다. */
+  var BUILD = '072';
+  if (!BUILD || BUILD.charAt(0) === '_') BUILD = '0';
   var marker = document.querySelector('meta[name="cafe-secure"]');
   var secure = !!(marker && marker.getAttribute('content') === '1');
   var BASE = location.pathname.replace(/[^/]*$/, '');
@@ -187,7 +191,28 @@
     return new TextDecoder('utf-8').decode(out.subarray(0, olen));
   }
 
+  /* ────────── 단계 기록 — 실패했을 때 어느 단계에서 깨졌는지 남긴다(비밀번호·열쇠는 기록하지 않는다) ────────── */
+  var diag = { t0: (window.performance && performance.now) ? performance.now() : Date.now(), steps: [] };
+  function nowMs() { try { return Math.round(((window.performance && performance.now) ? performance.now() : Date.now()) - diag.t0); } catch (e) { return 0; } }
+  function diagNote(step, detail) {
+    try {
+      diag.steps.push(String(step) + '@' + nowMs() + 'ms' + (detail ? ' ' + String(detail).slice(0, 90) : ''));
+      if (diag.steps.length > 24) diag.steps.shift();
+    } catch (e) {}
+  }
+  function diagy() { try { return diag.steps.join(' | '); } catch (e) { return ''; } }
+  /* 실패 지점·사유를 담은 오류 — state.lastError 에 `단계:사유` 로 들어간다. */
+  function stageErr(stage, err) {
+    var name = String((err && (err.name || err.code || err.message)) || err || 'unknown');
+    var e = new Error(name);
+    e.stage = stage;
+    e.detail = stage + ':' + name;
+    e.code = (err && err.code) || '';
+    return e;
+  }
+
   function logFallback(reason) {
+    diagNote('fallback', reason);
     try { if (window.console && console.info) console.info('cafegap: inflate fallback (' + reason + ')'); } catch (e) {}
   }
   function inflate(bytes) {
@@ -205,21 +230,54 @@
     });
   }
 
-  function readEnc(rel) {
+  /* enc 주소 — 경로 해시 + 빌드 식별자. ?v= 가 캐시 키를 빌드마다 갈라 놓는다. */
+  function encUrl(rel) {
     return crypto.subtle.digest('SHA-256', te.encode(rel))
-      .then(function (d) { return realFetch(BASE + 'enc/' + hex(d).slice(0, 32) + '.bin', { cache: 'force-cache' }); })
+      .then(function (d) { return BASE + 'enc/' + hex(d).slice(0, 32) + '.bin?v=' + BUILD; });
+  }
+  function decryptEnc(rel, url, cacheMode) {
+    var init = cacheMode ? { cache: cacheMode } : undefined;
+    return realFetch(url, init)
       .then(function (res) {
-        if (!res.ok) { var e = new Error('missing'); e.code = 'missing'; throw e; }
+        diagNote('enc', rel + ' ' + res.status + (cacheMode ? ' ' + cacheMode : ''));
+        if (!res.ok) { var e = new Error('missing'); e.code = 'missing'; e.stage = 'enc'; throw e; }
         return res.arrayBuffer();
+      }, function (err) {
+        throw stageErr('fetch', err);
       })
       .then(function (ab) {
         var raw = new Uint8Array(ab);
-        if (raw.length < 30) throw new Error('corrupt');
+        diagNote('enc-bytes', rel + ' ' + raw.length);
+        if (raw.length < 30) throw stageErr('corrupt', 'short:' + raw.length);
         return crypto.subtle.decrypt(
           { name: 'AES-GCM', iv: raw.subarray(0, 12), additionalData: te.encode(rel) },
-          state.key, raw.subarray(12));
+          state.key, raw.subarray(12)).catch(function (err) {
+            throw stageErr('decrypt', err);
+          });
       })
-      .then(function (plain) { return inflate(new Uint8Array(plain)); });
+      .then(function (plain) {
+        diagNote('decrypt', rel + ' ' + plain.byteLength);
+        return inflate(new Uint8Array(plain)).catch(function (err) { throw stageErr('inflate', err); });
+      });
+  }
+  function readEnc(rel) {
+    return encUrl(rel).then(function (url) {
+      var shown = url.replace(/^.*\/enc\//, 'enc/');
+      diagNote('enc-url', shown);
+      return decryptEnc(rel, url).catch(function (err) {
+        /* 옛 빌드의 enc 가 같은 주소에 캐시로 남아 있으면 복호화가 실패한다(InvalidTag).
+           파일이 없는 경우와 그 밖의 원인은 재시도해도 같으므로, 복호화·풀기 실패만 한 번 다시 받는다. */
+        var st = String((err && err.stage) || '');
+        if (!(st === 'decrypt' || st === 'inflate')) throw err;
+        var why = String((err && err.detail) || (err && err.message) || err);
+        try { if (window.console && console.warn) console.warn('cafegap: decrypt retry(reload) after ' + why); } catch (e) {}
+        diagNote('retry-reload', rel + ' ' + why);
+        return decryptEnc(rel, url, 'reload').catch(function (err2) {
+          if (err2 && (err2.stage === 'decrypt' || err2.stage === 'inflate')) throw err2;
+          throw err2 || err;
+        });
+      });
+    });
   }
 
   function dataResponse(rel) {
@@ -233,9 +291,12 @@
     }).then(function (text) {
       return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
     }, function (err) {
-      state.lastError = String((err && (err.message || err.code)) || err);
-      if (window.console && console.warn) console.warn('[커피값] 데이터 열기 실패', rel, state.lastError);
-      return new Response('', { status: err && err.code === 'missing' ? 404 : 500 });
+      var code = String((err && (err.code || '')) || '');
+      var detail = String((err && (err.detail || err.message)) || err);
+      state.lastError = detail;
+      diagNote('fail', rel + ' ' + detail);
+      if (window.console && console.warn) console.warn('[커피값] 데이터 열기 실패', rel, detail, '|', diagy());
+      return new Response('', { status: code === 'missing' ? 404 : 500 });
     });
   }
 
@@ -266,7 +327,19 @@
     state: function () { return { secure: secure, unlocked: !!state.key, lastError: state.lastError }; },
     lastError: function () { return state.lastError; },
     /* 순수 JS gzip 풀기 검증용(테스트에서만 쓴다) */
-    _inflateJs: function (u8) { return inflateJs(u8); }
+    _inflateJs: function (u8) { return inflateJs(u8); },
+    /* 진단용 — enc 주소·단계 기록(비밀 없음) */
+    build: function () { return BUILD; },
+    _encUrl: function (rel) { return encUrl(rel); },
+    diag: function (step, detail) { diagNote(step, detail); },
+    diagSteps: function () { return diagy(); }
   };
   promiseResolve();
+
+  /* ?diag=1 — 열쇠가 풀린 뒤 단계 기록을 콘솔에 남긴다(정상 동작 확인용). */
+  try {
+    if (/[?&]diag=1(&|$)/.test(location.search) && secure) {
+      ready.then(function () { diagNote('ready'); try { console.info('cafegap: diag ' + diagy()); } catch (e) {} });
+    }
+  } catch (e) {}
 })();
