@@ -32,11 +32,13 @@ const S = {
   brand: 'all', sort: 'distance', radius: 0, q: '',
   searchData: null, searchLoading: false,
   menus: null, areas: null, geo: null,
-  map: null, markers: {}, meMarker: null,
+  map: null, markers: {}, meMarker: null, meCircle: null, myAcc: null, radiusCircle: null,
   geoCentered: false, movedByUser: false, silentView: false,   // 지도 시점: 첫 GPS 확정 때 한 번만 내 위치로
   selectedId: null, adminStoreId: null, adm: null, admLoading: false, tempPass: null,
   timings: { started: performance.now() }
 };
+
+const ME_ZOOM = 16;      // 내 위치를 주인공으로 두는 첫 화면 배율(동네 블록 + 주변 300~500m)
 
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -455,54 +457,208 @@ function initMap() {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '© OpenStreetMap'
   }).addTo(S.map);
+  S.svg = L.svg({ padding: 0.4 });   // 원(정확도·반경)은 캔버스 대신 SVG 로 그려 선명하게
   // 사용자가 지도를 직접 옮기거나 지역·매장으로 시점이 잡히면, 늦게 온 GPS로 끌어오지 않는다.
   S.map.on('dragstart zoomstart', () => { if (!S.silentView) S.movedByUser = true; });
+  // 배율이 바뀌면 가격 칩·클러스터를 그 배율에 맞게 다시 그린다.
+  S.map.on('zoomend', () => { if (S.regionKey) drawMarkers(visibleStores()); });
   drawMe();
+  bindMapResize();
 }
-/* 내 위치로 지도 시점을 옮긴다(프로그램이 옮긴 것이라 '사용자 이동'으로 치지 않는다). */
-function mapCenterTo(lat, lng, zoom) {
+/* 화면에서 지도가 실제로 보이는 세로 구간(상단 바 아래 ~ 하단 시트 위). 고정값이 아니라 실측. */
+function mapVisibleBand() {
+  const H = S.map ? S.map.getSize().y : innerHeight;
+  const tb = $('#topbar');
+  const tbr = tb ? tb.getBoundingClientRect() : null;
+  const top = tbr ? clamp(tbr.bottom + 6, 0, H - 200) : 0;
+  const sheet = $('#sheet');
+  const shr = sheet ? sheet.getBoundingClientRect() : null;
+  const bottom = shr ? clamp(shr.top - 6, top + 140, H) : H;
+  return { top, bottom, mid: (top + bottom) / 2, height: bottom - top, H };
+}
+/* 한 지점이 '보이는 지도 영역'의 세로 한가운데에 오도록 시점을 잡는다(하단 시트 보정).
+   지도 중심을 그만큼 위로 올려, 내 위치 점이 시트에 가리지 않게 한다. */
+function centerOnPoint(lat, lng, zoom) {
   if (!S.map || lat == null || lng == null) return;
+  const z = zoom || ME_ZOOM;
+  const band = mapVisibleBand();
+  const size = S.map.getSize();
+  const target = S.map.project([lat, lng], z);
+  const center = S.map.unproject(target.add([0, size.y / 2 - band.mid]), z);
   S.silentView = true;
-  try { S.map.setView([lat, lng], zoom, { animate: false }); } finally { S.silentView = false; }
+  try { S.map.setView([center.lat, center.lng], z, { animate: false }); } finally { S.silentView = false; }
 }
+/* 기존 호출부(상세 열기 등) 호환 */
+function mapCenterTo(lat, lng, zoom) { centerOnPoint(lat, lng, zoom); }
+
 function drawMe() {
-  if (!S.map || !S.center) return;
+  if (!S.map) return;
+  if (!S.myPos) {           // 위치를 아직 모를 때는 가짜 점을 찍지 않는다
+    if (S.meMarker) { S.map.removeLayer(S.meMarker); S.meMarker = null; }
+    if (S.meCircle) { S.map.removeLayer(S.meCircle); S.meCircle = null; }
+    return;
+  }
+  const latlng = [S.myPos.lat, S.myPos.lng];
   if (!S.meMarker) {
-    S.meMarker = L.marker([S.center.lat, S.center.lng], {
-      icon: L.divIcon({ className: '', html: '<div class="mecoffeedot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] })
+    S.meMarker = L.marker(latlng, {
+      zIndexOffset: 3000, interactive: false, keyboard: false,
+      icon: L.divIcon({
+        className: '', iconSize: [22, 22], iconAnchor: [11, 11],
+        html: '<div class="mecoffeedot"><i class="mehalo"></i><i class="mecore"></i><span class="melabel">내 위치</span></div>'
+      })
     }).addTo(S.map);
-  } else S.meMarker.setLatLng([S.center.lat, S.center.lng]);
+  } else S.meMarker.setLatLng(latlng);
+  const acc = Number(S.myAcc);
+  if (acc > 0) {
+    const r = Math.min(acc, 3000);
+    if (!S.meCircle) {
+      S.meCircle = L.circle(latlng, { radius: r, color: '#2C7BE5', weight: 1.8, opacity: .62,
+        fillColor: '#2C7BE5', fillOpacity: .10, interactive: false, className: 'meacc', renderer: S.svg }).addTo(S.map);
+    } else { S.meCircle.setLatLng(latlng); S.meCircle.setRadius(r); }
+  } else if (S.meCircle) { S.map.removeLayer(S.meCircle); S.meCircle = null; }
 }
+
+/* 반경 원(500m/1km/3km) — 어디까지가 그 반경인지 지도에 그린다 */
+function radiusBase() { return S.myPos || S.center; }
+function drawRadiusCircle() {
+  if (!S.map) return;
+  const c = radiusBase();
+  if (!S.radius || !c) {
+    if (S.radiusCircle) { S.map.removeLayer(S.radiusCircle); S.radiusCircle = null; }
+    return;
+  }
+  if (!S.radiusCircle) {
+    S.radiusCircle = L.circle([c.lat, c.lng], { radius: S.radius, color: '#2C7BE5', weight: 1.8,
+      opacity: .8, dashArray: '7 7', fillColor: '#2C7BE5', fillOpacity: .06, interactive: false, renderer: S.svg }).addTo(S.map);
+  } else { S.radiusCircle.setLatLng([c.lat, c.lng]); S.radiusCircle.setRadius(S.radius); }
+}
+
+/* 반경에 맞춰 지도를 그 반경만큼 확대·이동(보이는 영역을 원이 크게 채운다) */
+function applyRadiusView(animate) {
+  if (!S.map) return;
+  drawRadiusCircle();
+  const c = radiusBase();
+  if (!S.radius) {                       // 지역 전체: 원을 지우고 지역 전체가 보이게
+    if (S.myPos) centerOnPoint(S.myPos.lat, S.myPos.lng, ME_ZOOM);
+    else fitView(visibleStores());
+    drawMarkers(visibleStores());
+    return;
+  }
+  if (!c) return;
+  const dLat = S.radius / 111320;
+  const dLng = S.radius / (111320 * Math.max(0.15, Math.cos(c.lat * Math.PI / 180)));
+  const bounds = L.latLngBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]);
+  const band = mapVisibleBand();
+  const pad = 12;                        // 원 지름이 보이는 영역을 거의 채우게(여백 12px)
+  S.silentView = true;
+  try {
+    S.map.fitBounds(bounds, {
+      paddingTopLeft: [pad, Math.round(band.top + pad)],
+      paddingBottomRight: [pad, Math.round(band.H - band.bottom + pad)],
+      maxZoom: 17, animate: !!animate, duration: 0.35
+    });
+  } finally { S.silentView = false; }
+  drawMarkers(visibleStores());
+}
+
 function drawMarkers(list) {
   if (!S.map) return;
+  const zoom = S.map.getZoom();
+  // 배율 15 이하이거나 3km·지역 전체를 볼 때는 가격 칩을 숨겨 겹침을 줄인다.
+  const showPrice = zoom >= 16 && S.radius < 3000;   // 3km에서는 칩을 숨긴다
+  const cellMin = zoom >= 17 ? 0 : (zoom === 16 ? 30 : (zoom === 15 ? 38 : 48));
+  const clusterMin = 2;
   const keep = {};
+  // 가격 칩은 서로 겹치지 않게 가까운 매장부터 차례로 자리를 잡고, 자리가 없는 칩은 숨긴다.
+  const pts = new Map();
+  list.forEach((s) => { if (s.y != null && s.c !== 'a') pts.set(s.id, S.map.project([s.y, s.x], zoom)); });
+  const chipOk = new Set();
+  if (showPrice) {
+    const placed = [];
+    list.filter((s) => pts.has(s.id)).slice()
+      .sort((a, b) => (a.dist == null ? 1e12 : a.dist) - (b.dist == null ? 1e12 : b.dist))
+      .forEach((s) => {
+        const p = pts.get(s.id);
+        const box = { x1: p.x - 26, x2: p.x + 26, y1: p.y - 52, y2: p.y - 22 };
+        if (placed.some((q) => !(box.x2 < q.x1 || box.x1 > q.x2 || box.y2 < q.y1 || box.y1 > q.y2))) return;
+        placed.push(box); chipOk.add(s.id);
+      });
+  }
+  const put = (key, latlng, icon, zOff, onClick) => {
+    keep[key] = true;
+    const mk = S.markers[key];
+    if (mk) { mk.setLatLng(latlng).setIcon(icon); mk.setZIndexOffset(zOff); }
+    else {
+      const nm = L.marker(latlng, { icon, zIndexOffset: zOff, riseOnHover: true }).addTo(S.map);
+      if (onClick) nm.on('click', onClick);
+      S.markers[key] = nm;
+    }
+  };
+  const drawStore = (s) => {
+    const sel = s.id === S.selectedId;
+    const b = S.brands[s.b] || { color: '#999', ink: '#fff' };
+    const size = sel ? 40 : 28;
+    const logo = s.p ? '' : brandLogo(b, 96);
+    const pr = (showPrice && (sel || chipOk.has(s.id))) ? mainPrice(s) : null;
+    const chip = pr ? `<span class="mkp">${won(pr.value)}</span>` : '';
+    const inner = logo
+      ? `<img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${logo}" width="${Math.round(size * 0.78)}" height="${Math.round(size * 0.78)}" alt="" loading="lazy" decoding="async">`
+      : `<b>${esc((b.initial || '?').slice(0, 2))}</b>`;
+    const html = `<div class="mk2${sel ? ' sel' : ''}" style="--bc:${b.color || '#999'};--bi:${b.ink || '#fff'}" title="${esc(s.n)}"><span class="mkc">${inner}</span>${chip}</div>`;
+    const icon = L.divIcon({ className: '', iconSize: [size, size], iconAnchor: [size / 2, size], html });
+    put(s.id, [s.y, s.x], icon, sel ? 1500 : 0, () => openDetail(s.id));
+  };
+  // 줌 배율에 따른 격자 클러스터(라이브러리 없이). 화면 밖으로 나가도 흔들리지 않게 월드 픽셀로 묶는다.
+  const groups = new Map();
+  const singles = [];
   list.forEach((s) => {
     if (s.y == null || s.c === 'a') return;
-    keep[s.id] = true;
-    const b = S.brands[s.b] || { color: '#999', ink: '#fff' };
-    const cls = 'mk' + (s.id === S.selectedId ? ' sel' : '') + (s.c === 'e' ? '' : ' osm');
-    const size = s.id === S.selectedId ? 42 : 30;
-    const icon = L.divIcon({
-      className: '', iconSize: [size, size], iconAnchor: [size / 2, size],
-      html: `<div class="${cls}" style="background:${b.color};color:${b.ink || '#fff'}" title="${esc(s.n)}"><b>${esc((b.initial || '?').slice(0, 2))}</b></div>`
-    });
-    if (S.markers[s.id]) S.markers[s.id].setLatLng([s.y, s.x]).setIcon(icon);
-    else {
-      const mk = L.marker([s.y, s.x], { icon, riseOnHover: true }).addTo(S.map);
-      mk.on('click', () => openDetail(s.id));
-      S.markers[s.id] = mk;
-    }
+    if (!cellMin) { singles.push(s); return; }
+    const p = S.map.project([s.y, s.x], zoom);
+    const k = Math.floor(p.x / cellMin) + ':' + Math.floor(p.y / cellMin);
+    let g = groups.get(k);
+    if (!g) { g = { y: 0, x: 0, n: 0, items: [] }; groups.set(k, g); }
+    g.y += s.y; g.x += s.x; g.n += 1; g.items.push(s);
+  });
+  singles.forEach(drawStore);
+  groups.forEach((g, k) => {
+    if (g.n < clusterMin || g.items.some((s) => s.id === S.selectedId)) { g.items.forEach(drawStore); return; }
+    const lat = g.y / g.n, lng = g.x / g.n;
+    const size = g.n >= 100 ? 46 : (g.n >= 20 ? 40 : 34);
+    const html = `<div class="mkcl" style="width:${size}px;height:${size}px;font-size:${g.n >= 100 ? 11 : 12}px">${g.n}</div>`;
+    const icon = L.divIcon({ className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2], html });
+    put('cl:' + k, [lat, lng], icon, 600, () => { S.map.setView([lat, lng], Math.min(zoom + 1, 18)); });
   });
   Object.keys(S.markers).forEach((id) => {
     if (!keep[id]) { S.map.removeLayer(S.markers[id]); delete S.markers[id]; }
   });
+}
+function bindMapResize() {
+  let t = null;
+  const again = () => {
+    if (!S.map) return;
+    S.map.invalidateSize(false);
+    if (S.radius) applyRadiusView(false);
+    else if (S.geoCentered && S.myPos && !S.movedByUser) centerOnPoint(S.myPos.lat, S.myPos.lng, S.map.getZoom());
+    drawMarkers(visibleStores());
+  };
+  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(again, 160); });
+  window.addEventListener('orientationchange', () => { clearTimeout(t); t = setTimeout(again, 260); });
 }
 function fitView(list) {
   if (!S.map) return;
   const pts = list.filter((s) => s.y != null && s.c !== 'a').map((s) => [s.y, s.x]).slice(0, 400);
   if (!pts.length) return;
   pts.push([S.center.lat, S.center.lng]);
-  S.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 90], paddingBottomRight: [30, 320], maxZoom: 16 });
+  const band = mapVisibleBand();
+  S.silentView = true;
+  try {
+    S.map.fitBounds(L.latLngBounds(pts), {
+      paddingTopLeft: [30, Math.round(band.top + 12)],
+      paddingBottomRight: [30, Math.round(band.H - band.bottom + 12)],
+      maxZoom: 16, animate: false
+    });
+  } finally { S.silentView = false; }
 }
 
 /* ── 렌더 ── */
@@ -978,6 +1134,8 @@ function bindUI() {
     S.radius = Number(b.dataset.r);
     $$('#radiusSeg button').forEach((x) => x.classList.toggle('on', x === b));
     render();
+    applyRadiusView(true);            // 지도도 그 반경으로 확대·이동
+    const list = $('#storeList'); if (list) list.scrollTop = 0;
   });
   $('#sortSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1010,7 +1168,12 @@ function bindUI() {
   });
   $('#adminBtn').onclick = openAdmin;
   $('#recenterBtn').onclick = () => {
-    if (S.myPos) { mapCenterTo(S.myPos.lat, S.myPos.lng, 15); S.geoCentered = true; updateLocPill(); }
+    if (S.myPos) {                     // 내 위치로 + 지금 고른 반경 유지(전체면 배율 16)
+      S.geoCentered = true; S.movedByUser = false;
+      if (S.radius) applyRadiusView(true); else centerOnPoint(S.myPos.lat, S.myPos.lng, ME_ZOOM);
+      updateLocPill();
+      refreshFix();
+    }
     else locate(true);
   };
   $('#retryGeo').onclick = () => locate(true);
@@ -1026,6 +1189,7 @@ async function locate(asked) {
       const lat = pos.coords.latitude, lng = pos.coords.longitude;
       S.center = { lat, lng };
       S.myPos = { lat, lng };
+      S.myAcc = pos.coords.accuracy;
       drawMe();
       const r = nearestRegionByDong(lat, lng) || nearestRegion(lat, lng);
       if (r) {
@@ -1035,16 +1199,30 @@ async function locate(asked) {
       }
       // 위치를 새로 받았으면 지도를 그 자리로: 첫 확정이거나 다시 눌렀을 때(asked)는 항상.
       if (asked || !S.geoCentered) {
-        if (asked || !S.movedByUser) mapCenterTo(lat, lng, 15);
+        if (asked || !S.movedByUser) centerOnPoint(lat, lng, ME_ZOOM);
         S.geoCentered = true;
+        if (S.radius) applyRadiusView(false);
       }
       $('#locPill').classList.remove('warn');
       updateLocPill();
       $('#geobanner').hidden = true;
     },
     () => { $('#geobanner').hidden = false; geoFallback(); },
-    { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
   );
+}
+/* 재센터 때만 고정밀 위치를 조용히 한 번 더 받아 정확도 원을 갱신한다(실패해도 배너 없음). */
+function refreshFix() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const lat = pos.coords.latitude, lng = pos.coords.longitude;
+    S.myPos = { lat, lng }; S.center = { lat, lng };
+    S.myAcc = pos.coords.accuracy;
+    drawMe(); updateLocPill();
+    if (S.geoCentered) {
+      if (S.radius) applyRadiusView(false); else centerOnPoint(lat, lng, ME_ZOOM);
+    }
+  }, () => {}, { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 });
 }
 function geoFallback() {
   const saved = (() => { try { return localStorage.getItem(CFG.keyRegion); } catch (e) { return null; } })();

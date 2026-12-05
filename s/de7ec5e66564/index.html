@@ -255,7 +255,25 @@ body.adminopen #toast{bottom:calc(28px + var(--safe-b))}
 .mk.sel b{font-size:12px}
 .mk.osm{border-style:dashed;opacity:.92}
 .mk.osm b{font-size:11px}
-.mk.mecoffee::after{content:"";position:absolute;inset:-6px;border-radius:50%;background:rgba(90,54,32,.18)}.mecoffeedot{width:16px;height:16px;border-radius:50%;background:#2C7BE5;border:3px solid #fff;box-shadow:0 2px 8px rgba(44,123,229,.5)}
+.mk.mecoffee::after{content:"";position:absolute;inset:-6px;border-radius:50%;background:rgba(90,54,32,.18)}
+/* ── 내 위치(주인공): 파란 점 + 은은한 펄스 + '내 위치' 라벨 ── */
+.mecoffeedot{position:relative;width:22px;height:22px;pointer-events:none}
+.mecoffeedot .mecore{position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:#1D6FE0;border:3px solid #fff;box-shadow:0 2px 10px rgba(20,90,200,.55),0 0 0 2px rgba(29,111,224,.22)}
+.mecoffeedot .mehalo{position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:rgba(29,111,224,.40);animation:mepulse 2.6s ease-out infinite}
+@keyframes mepulse{0%{transform:scale(.9);opacity:.8}70%{transform:scale(3);opacity:0}100%{transform:scale(3);opacity:0}}
+.mecoffeedot .melabel{position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);background:#1D6FE0;color:#fff;font-size:11px;font-weight:900;letter-spacing:-.2px;line-height:1;padding:5px 9px;border-radius:999px;box-shadow:0 3px 10px rgba(20,70,170,.38);white-space:nowrap}
+.mecoffeedot .melabel::after{content:"";position:absolute;left:50%;bottom:-3.5px;width:8px;height:8px;margin-left:-4px;background:#1D6FE0;transform:rotate(45deg);border-radius:1px}
+path.meacc{stroke-dasharray:none}
+@media (prefers-reduced-motion:reduce){.mecoffeedot .mehalo{animation:none;opacity:.3}}
+/* ── 매장 마커(로고 원 + 가격 칩) ── */
+.mk2{position:relative;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#fff;border:2.5px solid #fff;box-shadow:0 2px 8px rgba(40,25,10,.30)}
+.mk2 .mkc{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;overflow:hidden;background:var(--bc,#999);color:var(--bi,#fff);font-size:11px;font-weight:900;letter-spacing:-.3px}
+.mk2 .mkc img{display:block;object-fit:contain}
+.mk2 .mkp{position:absolute;left:50%;bottom:calc(100% + 4px);transform:translateX(-50%);background:#fff;color:#2B211D;font-size:10.5px;font-weight:900;letter-spacing:-.2px;line-height:1;padding:3.5px 5.5px;border-radius:6px;box-shadow:0 1px 5px rgba(60,40,20,.28);white-space:nowrap}
+.mk2.sel{width:40px;height:40px;border-width:3px;box-shadow:0 4px 16px rgba(212,85,61,.45)}
+.mk2.sel .mkc{font-size:13px}
+.mk2.sel .mkp{background:#D4553D;color:#fff;font-size:11px;padding:4px 6px}
+.mkcl{display:grid;place-items:center;border-radius:999px;background:#5A3620;color:#fff;font-weight:900;border:2.5px solid #fff;box-shadow:0 3px 12px rgba(40,25,10,.35);letter-spacing:-.3px}
 .mk.cluster{width:auto;min-width:34px;height:26px;border-radius:13px;transform:none;padding:0 8px;font-size:11px;font-weight:900}
 .mk.cluster b{transform:none}
 
@@ -351,7 +369,7 @@ body.adminopen #toast{bottom:calc(28px + var(--safe-b))}
       <path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9h2.2a2.6 2.6 0 0 1 0 5.2H16"/>
       <path d="M7 4.5c.6-.6.6-1.4 0-2M10.5 4.5c.6-.6.6-1.4 0-2M14 4.5c.6-.6.6-1.4 0-2"/>
     </svg>
-    <b>커피값</b><span class="ver">0.7.4</span>
+    <b>커피값</b><span class="ver">0.7.5</span>
   </div>
   <div id="locPill"><i class="dot"></i><span id="locText">위치 확인 중…</span></div>
   <button id="adminBtn" aria-label="관리자 모드">
@@ -436,8 +454,8 @@ body.adminopen #toast{bottom:calc(28px + var(--safe-b))}
 <div id="toast"></div>
 
 <script src="vendor/leaflet.js" defer></script>
-<script src="secure-data.js?v=074" defer></script>
-<script src="auth.js?v=074" defer></script>
-<script src="app.js?v=074" defer></script>
+<script src="secure-data.js?v=075" defer></script>
+<script src="auth.js?v=075" defer></script>
+<script src="app.js?v=075" defer></script>
 </body>
 </html>
