@@ -1,7 +1,7 @@
 /* ================================================================================
-   커피값 — 계정 로그인 · 직원 가입(신청) · 관리자 승인
+   커피값 — 계정 로그인 · 회원 가입(신청) · 관리자 승인
    옥길점 매장 앱(v4.13.x)의 잠금 화면을 그대로 옮겼다.
-   · 화면: 로그인 → (관리자 없으면) 관리자 계정 만들기 / (직원이면) 직원 가입
+   · 화면: 로그인 → (관리자 없으면) 관리자 계정 만들기 / (직원이면) 회원 가입
    · 승인은 관리자(동환 님) 한 사람만 한다. 관리자는 첫 화면에서 본인이 직접 만든다.
    · 로그인에 성공하면 서버가 데이터 복호화 열쇠를 내려준다(앱 코드에는 열쇠가 없다).
    · 비밀번호는 서버에 해시로만 저장된다 — 이 파일은 비밀번호를 어디에도 남기지 않는다.
@@ -145,7 +145,7 @@
       + '<label class="gate-rem"><input id="gRem" type="checkbox"' + (A.remember === false ? '' : ' checked') + '><span>이 기기에서 기억하기 (14일)</span></label>'
       + '<div class="gate-msg" id="gMsg"></div>'
       + '<button class="gate-btn" id="gLogin" type="button">로그인</button>'
-      + '<div class="gate-links"><button type="button" data-g="signup">직원 가입</button><button type="button" data-g="findpw">비밀번호를 잊었어요</button></div>');
+      + '<div class="gate-links"><button type="button" data-g="signup">회원 가입</button><button type="button" data-g="findpw">비밀번호를 잊었어요</button></div>');
     var pw = $('gPw');
     if (pw) pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
     var id = $('gId');
@@ -161,12 +161,12 @@
       + '<div class="gate-msg" id="gMsg"></div>'
       + '<button class="gate-btn" id="gLogin" type="button">관리자로 시작하기</button>'
       + '<div class="gate-note">이 암호는 서버에 <b>암호화(해시)로만</b> 저장됩니다. 자비스도 볼 수 없습니다. '
-      + '관리자는 이 계정 하나뿐이고, 직원 가입 승인은 이 계정으로만 할 수 있습니다.</div>');
+      + '관리자는 이 계정 하나뿐이고, 회원 가입 승인은 이 계정으로만 할 수 있습니다.</div>');
     document.body.setAttribute('data-gate-mode', 'setup');
     setTimeout(function () { var i = $('sId'); if (i) { try { i.focus(); i.select(); } catch (e) {} } }, 80);
   }
   function viewSignup() {
-    body('<div class="gate-h"><b>직원 가입</b><span>본인 정보로 직접 만들어 주세요</span></div>'
+    body('<div class="gate-h"><b>회원 가입</b><span>본인 정보로 직접 만들어 주세요</span></div>'
       + '<label class="gate-f"><span>이름</span><input id="uName" type="text" autocomplete="name" placeholder="홍길동"></label>'
       + '<label class="gate-f"><span>휴대폰 번호</span><input id="uPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="010-0000-0000"></label>'
       + '<label class="gate-f"><span>아이디</span><input id="uId" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="영문·숫자 3~20자"></label>'
