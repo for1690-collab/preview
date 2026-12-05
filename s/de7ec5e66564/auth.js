@@ -103,7 +103,10 @@
   function body(html) { var b = $('gateBody'); if (b) b.innerHTML = html; }
   function hideGate() {
     document.body.classList.remove('gated');
-    setTimeout(function () { var g = $('gate'); if (g) g.style.display = 'none'; }, 60);
+    setTimeout(function () {
+      if (document.body.classList.contains('gated')) return;   // 그사이 다시 게이트를 띄웠으면 두고 본다
+      var g = $('gate'); if (g) g.style.display = 'none';
+    }, 60);
     window.dispatchEvent(new Event('resize'));
   }
   function deviceName() {
@@ -214,6 +217,7 @@
     A.user = user || null;
     A.ready = true;
     hideGate();
+    note('');
     try {
       document.getElementById('locText'); // noop
       window.dispatchEvent(new CustomEvent('cafe-auth', { detail: { user: A.user } }));
@@ -345,29 +349,95 @@
 
   /* ── 시작 ── */
   A.readyPromise = new Promise(function (res) { A.readyResolve = res; });
+
+  /* 화면 전체를 덮지 않는 작은 상태 표시(연결 다시 시도 중) */
+  function note(t) {
+    var n = $('authNote');
+    if (!n) {
+      n = document.createElement('div');
+      n.id = 'authNote';
+      n.style.cssText = 'position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);'
+        + 'z-index:9500;background:rgba(43,33,29,.88);color:#fff;font-size:11.5px;font-weight:700;'
+        + 'letter-spacing:-.2px;padding:5px 11px;border-radius:999px;pointer-events:none;white-space:nowrap;'
+        + 'box-shadow:0 3px 10px rgba(0,0,0,.18);transition:opacity .25s';
+      document.body.appendChild(n);
+    }
+    n.textContent = t || '';
+    n.style.opacity = t ? '1' : '0';
+  }
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function withTimeout(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var t = setTimeout(function () { reject(new Error('연결 지연')); }, ms);
+      p.then(function (v) { clearTimeout(t); resolve(v); }, function (e) { clearTimeout(t); reject(e); });
+    });
+  }
+  /* 일시 오류(네트워크·타임아웃·JSONP 실패)는 조용히 다시 시도 — 토큰은 건드리지 않는다. */
+  function bootCall(fn, args) {
+    var waits = [600, 1500, 3000];
+    var i = 0;
+    function attempt() {
+      return withTimeout(raw(fn, args || []), 8000).catch(function (e) {
+        if (i >= waits.length) throw e;
+        note('연결 다시 시도 중…');
+        return delay(waits[i++]).then(attempt);
+      });
+    }
+    return attempt();
+  }
+  function showGate() {
+    try { document.documentElement.removeAttribute('data-hastok'); } catch (e) {}
+    document.body.classList.add('gated');
+    var g = $('gate'); if (g) g.style.display = 'block';
+  }
+  /* 서버가 명시적으로 '세션 무효'라고 답했을 때만 — 그때만 로그인 화면으로 */
+  function expireSession() {
+    clearTok();
+    showGate();
+    viewLogin();
+    msg('세션이 만료되었습니다 — 다시 로그인해 주세요.');
+  }
+  /* 토큰이 있을 때: 게이트를 띄우지 않고 앱 화면을 바로 보여 준 뒤, 세션 확인은 뒤에서(동시에) */
+  function restoreSession(tok) {
+    var slow = setTimeout(function () { note('연결 다시 시도 중…'); }, 2500);
+    Promise.all([bootCall('authMe', [tok]), bootCall('authKey', [tok])]).then(function (rs) {
+      clearTimeout(slow); note('');
+      var me = rs[0], kr = rs[1];
+      if (me && me.ok === true && kr && kr.ok === true) {
+        A.user = me.user;
+        if (me.mustChange) { showGate(); viewChange(); return; }
+        unlock(kr.key).then(function () { done(me.user); }).catch(function (e) {
+          showGate(); viewLogin();
+          msg(e.message || '데이터 열쇠를 받지 못했습니다.');
+        });
+        return;
+      }
+      expireSession();          // 서버가 명시적으로 거부(ok:false, auth:'login')
+    }).catch(function () {
+      clearTimeout(slow);
+      note('연결이 안 되어 잠시 뒤 다시 확인합니다');
+      setTimeout(function () { note(''); }, 4000);
+      setTimeout(function () { restoreSession(tok); }, 15000);   // 토큰은 그대로 두고 조용히 재시도
+    });
+  }
+
   function boot() {
     createBridge();
-    viewLoading();
-    rpc('authState').then(function (st) {
-      if (st && st.hasAdmin === false) { viewSetup(); return; }
-      var saved = readTok();
-      if (!saved) { viewLogin(); return; }
+    var saved = readTok();
+    if (saved) {                     // 이미 로그인한 사람 — 로딩·로그인 화면을 한 번도 보지 않는다
       A.tok = saved;
-      rpc('authMe').then(function (me) {
-        if (!me || !me.ok) { clearTok(); viewLogin(); return; }
-        A.user = me.user;
-        if (me.mustChange) { viewChange(); return; }
-        rpc('authKey').then(function (kr) {
-          if (!kr || !kr.ok) { clearTok(); viewLogin(); return; }
-          unlock(kr.key).then(function () { done(me.user); }).catch(function (e) {
-            msg(e.message || '데이터 열쇠를 받지 못했습니다.');
-          });
-        }).catch(function () { clearTok(); viewLogin(); });
-      }).catch(function (e) {
-        msg((e && e.message) || '서버에 연결하지 못했습니다.');
-        viewLogin();
-      });
+      hideGate();
+      restoreSession(saved);
+      return;
+    }
+    // 처음 오거나 로그아웃한 상태 — 기본 로그인 폼이 이미 떠 있다(서버 확인은 뒤에서)
+    var slow = setTimeout(viewLoading, 2500);
+    rpc('authState').then(function (st) {
+      clearTimeout(slow);
+      if (st && st.hasAdmin === false) { viewSetup(); return; }
+      if (document.body.getAttribute('data-gate-mode') !== 'login') viewLogin();
     }).catch(function (e) {
+      clearTimeout(slow);
       viewLogin();
       msg((e && e.message) || '서버에 연결하지 못했습니다.');
     });

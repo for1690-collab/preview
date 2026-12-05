@@ -32,7 +32,8 @@ const S = {
   brand: 'all', sort: 'distance', radius: 0, q: '',
   searchData: null, searchLoading: false,
   menus: null, areas: null, geo: null,
-  map: null, markers: {}, meMarker: null, meCircle: null, myAcc: null, radiusCircle: null,
+  map: null, markers: {}, meMarker: null, meCircle: null, myAcc: null, radiusCircle: null, radiusMask: null,
+  flyId: 0, flyTimer: null, flying: false, markerRAF: 0,
   geoCentered: false, movedByUser: false, silentView: false,   // 지도 시점: 첫 GPS 확정 때 한 번만 내 위치로
   selectedId: null, adminStoreId: null, adm: null, admLoading: false, tempPass: null,
   timings: { started: performance.now() }
@@ -452,16 +453,19 @@ function renderSummary(list) {
 /* ── 지도 ── */
 function initMap() {
   if (typeof L === 'undefined') return;
-  S.map = L.map('map', { zoomControl: false, attributionControl: true, preferCanvas: true })
+  S.map = L.map('map', { zoomControl: false, attributionControl: true, preferCanvas: true,
+    zoomSnap: 0.25, zoomDelta: 0.5 })   // 소수 배율 — 반경 단계가 훅 튀지 않고 원 크기에 맞춰 잡힌다
     .setView([S.center.lat, S.center.lng], 12);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '© OpenStreetMap'
+    maxZoom: 19, attribution: '© OpenStreetMap', keepBuffer: 4,
+    updateWhenIdle: false, updateWhenZooming: false   // 비행 중 타일 갈아끼우기 멈춤 — 빈칸·깜빡임 방지
   }).addTo(S.map);
   S.svg = L.svg({ padding: 0.4 });   // 원(정확도·반경)은 캔버스 대신 SVG 로 그려 선명하게
   // 사용자가 지도를 직접 옮기거나 지역·매장으로 시점이 잡히면, 늦게 온 GPS로 끌어오지 않는다.
-  S.map.on('dragstart zoomstart', () => { if (!S.silentView) S.movedByUser = true; });
+  S.map.on('dragstart zoomstart', () => { if (!S.silentView && !S.flying) S.movedByUser = true; });
   // 배율이 바뀌면 가격 칩·클러스터를 그 배율에 맞게 다시 그린다.
-  S.map.on('zoomend', () => { if (S.regionKey) drawMarkers(visibleStores()); });
+  // 애니메이션 중에는 그리지 않고(마커가 튀지 않게) 끝난 뒤 한 번만.
+  S.map.on('zoomend moveend', scheduleMarkers);
   drawMe();
   bindMapResize();
 }
@@ -476,8 +480,7 @@ function mapVisibleBand() {
   const bottom = shr ? clamp(shr.top - 6, top + 140, H) : H;
   return { top, bottom, mid: (top + bottom) / 2, height: bottom - top, H };
 }
-/* 한 지점이 '보이는 지도 영역'의 세로 한가운데에 오도록 시점을 잡는다(하단 시트 보정).
-   지도 중심을 그만큼 위로 올려, 내 위치 점이 시트에 가리지 않게 한다. */
+/* 한 지점이 '보이는 지도 영역'의 세로 한가운데에 오도록 시점을 잡는다(하단 시트 보정).   지도 중심을 그만큼 위로 올려, 내 위치 점이 시트에 가리지 않게 한다. */
 function centerOnPoint(lat, lng, zoom) {
   if (!S.map || lat == null || lng == null) return;
   const z = zoom || ME_ZOOM;
@@ -520,53 +523,112 @@ function drawMe() {
 
 /* 반경 원(500m/1km/3km) — 어디까지가 그 반경인지 지도에 그린다 */
 function radiusBase() { return S.myPos || S.center; }
+function radiusRing(c, radius, n) {
+  const dLat = radius / 111320;
+  const dLng = radius / (111320 * Math.max(0.15, Math.cos(c.lat * Math.PI / 180)));
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    pts.push([c.lat + dLat * Math.sin(t), c.lng + dLng * Math.cos(t)]);
+  }
+  return pts;
+}
 function drawRadiusCircle() {
   if (!S.map) return;
   const c = radiusBase();
   if (!S.radius || !c) {
     if (S.radiusCircle) { S.map.removeLayer(S.radiusCircle); S.radiusCircle = null; }
+    if (S.radiusMask) { S.map.removeLayer(S.radiusMask); S.radiusMask = null; }
     return;
   }
   if (!S.radiusCircle) {
     S.radiusCircle = L.circle([c.lat, c.lng], { radius: S.radius, color: '#2C7BE5', weight: 1.8,
-      opacity: .8, dashArray: '7 7', fillColor: '#2C7BE5', fillOpacity: .06, interactive: false, renderer: S.svg }).addTo(S.map);
+      opacity: .8, dashArray: '7 7', fillColor: '#2C7BE5', fillOpacity: .06, interactive: false,
+      className: 'rcircle', renderer: S.svg }).addTo(S.map);
   } else { S.radiusCircle.setLatLng([c.lat, c.lng]); S.radiusCircle.setRadius(S.radius); }
+  drawRadiusMask(c);
+  S.radiusCircle.bringToFront();
+  if (S.meCircle) S.meCircle.bringToFront();
+}
+/* 반경 밖을 살짝 어둡게 덮어 '이 안이 3km'가 한눈에 읽히게 한다(지도를 자르지는 않는다) */
+const WORLD_RING = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
+function drawRadiusMask(c) {
+  if (!S.map || !c) return;
+  const rings = [WORLD_RING, radiusRing(c, S.radius, 96)];
+  if (!S.radiusMask) {
+    S.radiusMask = L.polygon(rings, { stroke: false, fillColor: '#12100E', fillOpacity: .20,
+      interactive: false, className: 'rmask', renderer: S.svg }).addTo(S.map);
+  } else S.radiusMask.setLatLngs(rings);
 }
 
-/* 반경에 맞춰 지도를 그 반경만큼 확대·이동(보이는 영역을 원이 크게 채운다) */
+/* 보이는 지도 영역(상단 바 아래 ~ 하단 시트 위)의 한가운데에 (lat,lng)이 오는 중심 */
+function bandCenter(lat, lng, z) {
+  const band = mapVisibleBand();
+  const size = S.map.getSize();
+  const p = S.map.project([lat, lng], z);
+  const c = S.map.unproject(p.add([0, size.y / 2 - band.mid]), z);
+  return [c.lat, c.lng];
+}
+/* 원 지름이 보이는 영역의 짧은 쪽을 93% 채우는 배율(0.25 단위) — 화면에 보이는 구간 ≈ 그 반경 */
+function radiusZoom(lat) {
+  const band = mapVisibleBand();
+  const size = S.map.getSize();
+  const short = Math.max(160, Math.min(size.x, band.height));
+  const D = short * 0.93;
+  const mpp0 = 156543.03392 * Math.cos(lat * Math.PI / 180);   // 배율 0에서 1px 이 덮는 미터
+  const z = Math.log2(D * mpp0 / (2 * S.radius));
+  return Math.max(11, Math.min(17, Math.round(z * 4) / 4));}
+/* 반경 시점 이동 — 목표 중심·배율로 flyTo. 연달아 누르면 이전 애니메이션을 끊고 마지막 목표로 잇는다. */
+function flyView(lat, lng, z, animate) {
+  if (!S.map) return;
+  const c = bandCenter(lat, lng, z);
+  const id = ++S.flyId;
+  S.silentView = true; S.flying = true;
+  const done = () => {
+    if (id !== S.flyId) return;              // 뒤이은 이동이 있으면 그쪽 상태를 건드리지 않는다
+    S.flying = false; S.silentView = false; S.flyTimer = null;
+  };
+  clearTimeout(S.flyTimer);
+  S.flyTimer = setTimeout(done, 1400);       // 애니메이션이 취소돼도 상태가 잠기지 않게
+  if (animate) {
+    S.map.once('moveend', done);
+    S.map.flyTo(c, z, { animate: true, duration: 0.7, easeLinearity: 0.35 });
+  } else {
+    try { S.map.setView(c, z, { animate: false }); } finally { done(); }
+  }
+}
+
+/* 반경에 맞춰 지도를 그 반경만큼 확대·이동(보이는 영역을 원이 90~95% 채운다) */
 function applyRadiusView(animate) {
   if (!S.map) return;
   drawRadiusCircle();
   const c = radiusBase();
-  if (!S.radius) {                       // 지역 전체: 원을 지우고 지역 전체가 보이게
-    if (S.myPos) centerOnPoint(S.myPos.lat, S.myPos.lng, ME_ZOOM);
+  if (!S.radius) {                       // 지역 전체: 원·마스크를 지우고 내 위치(또는 지역)로
+    if (S.myPos) flyView(S.myPos.lat, S.myPos.lng, ME_ZOOM, !!animate);
     else fitView(visibleStores());
-    drawMarkers(visibleStores());
+    if (!animate) drawMarkers(visibleStores());
     return;
   }
   if (!c) return;
-  const dLat = S.radius / 111320;
-  const dLng = S.radius / (111320 * Math.max(0.15, Math.cos(c.lat * Math.PI / 180)));
-  const bounds = L.latLngBounds([[c.lat - dLat, c.lng - dLng], [c.lat + dLat, c.lng + dLng]]);
-  const band = mapVisibleBand();
-  const pad = 12;                        // 원 지름이 보이는 영역을 거의 채우게(여백 12px)
-  S.silentView = true;
-  try {
-    S.map.fitBounds(bounds, {
-      paddingTopLeft: [pad, Math.round(band.top + pad)],
-      paddingBottomRight: [pad, Math.round(band.H - band.bottom + pad)],
-      maxZoom: 17, animate: !!animate, duration: 0.35
-    });
-  } finally { S.silentView = false; }
-  drawMarkers(visibleStores());
+  flyView(c.lat, c.lng, radiusZoom(c.lat), !!animate);
+  if (!animate) drawMarkers(visibleStores());
 }
 
+function scheduleMarkers() {
+  if (S.markerRAF) return;
+  S.markerRAF = requestAnimationFrame(() => {
+    S.markerRAF = 0;
+    if (!S.regionKey) return;
+    if (S.flying || S.map._animatingZoom) { setTimeout(scheduleMarkers, 120); return; }   // 애니메이션 끝난 뒤로 미룬다
+    drawMarkers(visibleStores());
+  });
+}
 function drawMarkers(list) {
   if (!S.map) return;
   const zoom = S.map.getZoom();
   // 배율 15 이하이거나 3km·지역 전체를 볼 때는 가격 칩을 숨겨 겹침을 줄인다.
   const showPrice = zoom >= 16 && S.radius < 3000;   // 3km에서는 칩을 숨긴다
-  const cellMin = zoom >= 17 ? 0 : (zoom === 16 ? 30 : (zoom === 15 ? 38 : 48));
+  const cellMin = zoom >= 17 ? 0 : (zoom >= 16 ? 30 : (zoom >= 15 ? 38 : 48));
   const clusterMin = 2;
   const keep = {};
   // 가격 칩은 서로 겹치지 않게 가까운 매장부터 차례로 자리를 잡고, 자리가 없는 칩은 숨긴다.
@@ -584,12 +646,16 @@ function drawMarkers(list) {
         placed.push(box); chipOk.add(s.id);
       });
   }
-  const put = (key, latlng, icon, zOff, onClick) => {
+  const put = (key, latlng, icon, zOff, onClick, sig) => {
     keep[key] = true;
     const mk = S.markers[key];
-    if (mk) { mk.setLatLng(latlng).setIcon(icon); mk.setZIndexOffset(zOff); }
-    else {
+    if (mk) {
+      // 같은 그림이면 setIcon 을 다시 하지 않는다(마커 DOM·로고 다시 그리기 → 깜빡임 방지)
+      if (mk.__sig !== sig) { mk.setIcon(icon); mk.__sig = sig; }
+      mk.setLatLng(latlng); mk.setZIndexOffset(zOff);
+    } else {
       const nm = L.marker(latlng, { icon, zIndexOffset: zOff, riseOnHover: true }).addTo(S.map);
+      nm.__sig = sig;
       if (onClick) nm.on('click', onClick);
       S.markers[key] = nm;
     }
@@ -602,11 +668,11 @@ function drawMarkers(list) {
     const pr = (showPrice && (sel || chipOk.has(s.id))) ? mainPrice(s) : null;
     const chip = pr ? `<span class="mkp">${won(pr.value)}</span>` : '';
     const inner = logo
-      ? `<img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${logo}" width="${Math.round(size * 0.78)}" height="${Math.round(size * 0.78)}" alt="" loading="lazy" decoding="async">`
+      ? `<img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${logo}" width="${Math.round(size * 0.78)}" height="${Math.round(size * 0.78)}" alt="" loading="eager" decoding="async">`
       : `<b>${esc((b.initial || '?').slice(0, 2))}</b>`;
     const html = `<div class="mk2${sel ? ' sel' : ''}" style="--bc:${b.color || '#999'};--bi:${b.ink || '#fff'}" title="${esc(s.n)}"><span class="mkc">${inner}</span>${chip}</div>`;
     const icon = L.divIcon({ className: '', iconSize: [size, size], iconAnchor: [size / 2, size], html });
-    put(s.id, [s.y, s.x], icon, sel ? 1500 : 0, () => openDetail(s.id));
+    put(s.id, [s.y, s.x], icon, sel ? 1500 : 0, () => openDetail(s.id), html);
   };
   // 줌 배율에 따른 격자 클러스터(라이브러리 없이). 화면 밖으로 나가도 흔들리지 않게 월드 픽셀로 묶는다.
   const groups = new Map();
@@ -627,7 +693,7 @@ function drawMarkers(list) {
     const size = g.n >= 100 ? 46 : (g.n >= 20 ? 40 : 34);
     const html = `<div class="mkcl" style="width:${size}px;height:${size}px;font-size:${g.n >= 100 ? 11 : 12}px">${g.n}</div>`;
     const icon = L.divIcon({ className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2], html });
-    put('cl:' + k, [lat, lng], icon, 600, () => { S.map.setView([lat, lng], Math.min(zoom + 1, 18)); });
+    put('cl:' + k, [lat, lng], icon, 600, () => { S.map.setView([lat, lng], Math.min(zoom + 1, 18)); }, html);
   });
   Object.keys(S.markers).forEach((id) => {
     if (!keep[id]) { S.map.removeLayer(S.markers[id]); delete S.markers[id]; }

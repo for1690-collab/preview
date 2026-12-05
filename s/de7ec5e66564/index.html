@@ -322,6 +322,13 @@ path.meacc{stroke-dasharray:none}
 .star.on{color:#E8A317;border-color:#F0D49A;background:#FFF8EA}
 
 </style>
+<script>
+/* 이미 로그인한 사람은 새로고침해도 게이트(로그인·로딩)를 한 프레임도 보지 않게 —
+   auth.js 가 토큰을 확인하기 전에 <html> 에 표시를 남긴다. auth.js 가 필요할 때 지운다. */
+try{ if (localStorage.getItem('cafegap.auth.tok.v1') || sessionStorage.getItem('cafegap.auth.tok.v1'))
+  document.documentElement.setAttribute('data-hastok', '1'); }catch(e){}
+</script>
+<style>html[data-hastok="1"] body.gated #gate{display:none!important}</style>
 </head>
 <body class="gated">
 
@@ -369,7 +376,7 @@ path.meacc{stroke-dasharray:none}
       <path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9h2.2a2.6 2.6 0 0 1 0 5.2H16"/>
       <path d="M7 4.5c.6-.6.6-1.4 0-2M10.5 4.5c.6-.6.6-1.4 0-2M14 4.5c.6-.6.6-1.4 0-2"/>
     </svg>
-    <b>커피값</b><span class="ver">0.7.5</span>
+    <b>커피값</b><span class="ver">0.7.6</span>
   </div>
   <div id="locPill"><i class="dot"></i><span id="locText">위치 확인 중…</span></div>
   <button id="adminBtn" aria-label="관리자 모드">
@@ -454,8 +461,8 @@ path.meacc{stroke-dasharray:none}
 <div id="toast"></div>
 
 <script src="vendor/leaflet.js" defer></script>
-<script src="secure-data.js?v=075" defer></script>
-<script src="auth.js?v=075" defer></script>
-<script src="app.js?v=075" defer></script>
+<script src="secure-data.js?v=076" defer></script>
+<script src="auth.js?v=076" defer></script>
+<script src="app.js?v=076" defer></script>
 </body>
 </html>
