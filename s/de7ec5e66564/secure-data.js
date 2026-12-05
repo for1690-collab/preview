@@ -332,7 +332,10 @@
     build: function () { return BUILD; },
     _encUrl: function (rel) { return encUrl(rel); },
     diag: function (step, detail) { diagNote(step, detail); },
-    diagSteps: function () { return diagy(); }
+    diagSteps: function () { return diagy(); },
+    /* 시험 전용 — enc 전송만 바꿔 끼워 재시도·복호화 경로를 가짜 응답으로 확인한다 */
+    _setTransport: function (fn) { if (typeof fn === 'function') realFetch = fn; },
+    _read: function (rel) { return readEnc(rel); }
   };
   promiseResolve();
 

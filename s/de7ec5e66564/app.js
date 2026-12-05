@@ -1048,8 +1048,8 @@ function showLoadError(e) {
   const cse = (window.CafeSecure && window.CafeSecure.lastError) ? window.CafeSecure.lastError() : '';
   const m = String((e && e.message) || e || '');
   if (m === 'HTTP 500' || cse) why = '데이터를 푸는 중 오류가 생겼습니다.';
+  if (/^fetch:/.test(cse) || /Failed to fetch|NetworkError|Load failed|네트워크/i.test(m)) why = '네트워크 연결을 확인해 주세요.';
   if (m === 'HTTP 404') why = '데이터 파일을 찾지 못했습니다.';
-  if (/Failed to fetch|NetworkError|Load failed|네트워크/i.test(m)) why = '네트워크 연결을 확인해 주세요.';
   window.__cafeLoadError = { message: m, secure: cse };
   const box = $('#storeList');
   if (!box) return;
