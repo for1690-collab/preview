@@ -100,6 +100,9 @@ function effectiveMenu(s) {
     return {
       key: m.key, label: m.label, hot: merged.hot, ice: merged.ice, base,
       est: !!m.est,
+      unknown: merged.hot == null && merged.ice == null,   // 값이 없으면 화면에 '미확인'
+      temp: m.temp || null,                                  // 'hot'/'ice' = 그 온도만 판매
+      priceNote: m.priceNote || '', priceSrc: m.priceSrc || '', priceAt: m.priceAt || '',
       changed: !!uv && ((uv.hot != null && uv.hot !== base.hot) || (uv.ice != null && uv.ice !== base.ice))
     };
   });
@@ -1169,7 +1172,7 @@ async function openDetail(id) {
 
 function renderDetail(s) {
   const b = S.brands[s.b] || { name: s.b, color: '#999', ink: '#fff', initial: '?', menu: [] };
-  const menu = effectiveMenu(s).filter((m) => m.hot != null || m.ice != null);
+  const menu = effectiveMenu(s);
   const mp = mainPrice(s);
   $('#detailSide').textContent = mp ? '아메리카노 ' + won(mp.value) : '가격 미확인';
   const base = S.myPos || S.center;
@@ -1179,14 +1182,16 @@ function renderDetail(s) {
   const rows = menu.map((m) => {
     let cell;
     const T = (t) => `<span class="temp">${t}</span>`;
-    if (m.hot != null && m.ice != null && m.hot === m.ice) cell = won(m.ice);
+    if (m.hot == null && m.ice == null) cell = `<span class="temp">미확인</span>`;
+    else if (m.hot != null && m.ice != null && m.hot === m.ice) cell = won(m.ice);
     else if (m.hot != null && m.ice != null) cell = `${T('HOT')}${won(m.hot)}<br>${T('ICE')}${won(m.ice)}`;
     else if (m.ice != null) cell = `${T('ICE')}${won(m.ice)}`;
     else cell = `${T('HOT')}${won(m.hot)}`;
+    const partial = !m.temp && ((m.hot == null) !== (m.ice == null));
     const mi = `assets/menu/${encodeURIComponent(s.b + '-' + m.key)}.webp?v=4`;
     const ph = `assets/menu/${encodeURIComponent(s.b + '-' + m.key)}.webp`;
     return `<tr><td class="mimg"><img src="${mi}" width="44" height="44" alt="" loading="lazy" decoding="async" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='assets/menu/_ph-${esc(s.b)}.webp';}"></td>
-      <td class="mn">${esc(m.label)}</td><td class="pr${m.changed ? ' changed' : ''}">${cell}</td></tr>`;
+      <td class="mn">${esc(m.label)}${partial ? '<span class="mnote">다른 온도 가격 미확인</span>' : ''}</td><td class="pr${m.changed ? ' changed' : ''}">${cell}</td></tr>`;
   }).join('');
 
   const others = allStores().filter((x) => x.b === s.b && x.id !== s.id)
@@ -1663,6 +1668,10 @@ function buildChips() {
     if (!chip) return;
     S.brand = chip.dataset.brand;
     $$('#brandChips .chip').forEach((c) => c.classList.toggle('on', c === chip));
+    if (S.sort !== 'distance') {           // 목록은 항상 내 위치에서 가까운 순
+      S.sort = 'distance';
+      $$('#sortSeg button').forEach((x) => x.classList.toggle('on', x.dataset.s === 'distance'));
+    }
     render();
   });
 }
@@ -1672,6 +1681,8 @@ function bindUI() {
     const b = e.target.closest('button'); if (!b) return;
     S.radius = Number(b.dataset.r);
     $$('#radiusSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    S.sort = 'distance';
+    $$('#sortSeg button').forEach((x) => x.classList.toggle('on', x.dataset.s === 'distance'));
     render();
     applyRadiusView(true);            // 지도도 그 반경으로 확대·이동
     const list = $('#storeList'); if (list) list.scrollTop = 0;
