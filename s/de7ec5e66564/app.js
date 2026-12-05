@@ -1021,6 +1021,12 @@ function drawMarkers(list) {
   const cellMin = zoom >= 16 ? 0 : (zoom >= 15 ? 30 : (zoom >= 14 ? 38 : 48));
   const clusterMin = 2;
   const keep = {};
+  // 내 바로 옆 매장(가까운 순 3곳, 250m 이내)은 클러스터 숫자에 묻히지 않고 단독 핀으로 세운다.
+  const nearIds = new Set();
+  if (S.myPos) {
+    list.filter((s) => s.dist != null).slice().sort((a, b) => a.dist - b.dist)
+      .slice(0, 3).forEach((s) => { if (s.dist <= 250) nearIds.add(s.id); });
+  }
   // 가격 칩은 서로 겹치지 않게 가까운 매장부터 차례로 자리를 잡고, 자리가 없는 칩은 숨긴다.
   const pts = new Map();
   list.forEach((s) => { if (s.y != null && s.c !== 'a') pts.set(s.id, projectAt(s.y, s.x, zoom)); });
@@ -1065,13 +1071,14 @@ function drawMarkers(list) {
     const lab = (showLabel && !sel && chipOk.has(s.id)) ? `<span class="mknm">${esc(nm)}</span>` : '';
     const inner = `<b class="mkm">${esc((b.mark || b.initial || '?').slice(0, 1))}</b>`;
     const html = `<div class="mk2${sel ? ' sel' : ''}" style="--bc:${b.color || '#999'};--bi:${b.ink || '#fff'}" title="${esc(s.n)}"><span class="mkc">${inner}</span>${lab}${chip}</div>`;
-    put(s.id, [s.x, s.y], html, size, 'bottom', sel ? 1500 : 0, () => openDetail(s.id));
+    put(s.id, [s.x, s.y], html, size, 'bottom', sel ? 1500 : (nearIds.has(s.id) ? 900 : 0), () => openDetail(s.id));
   };
   // 줌 배율에 따른 격자 클러스터(라이브러리 없이). 화면 밖으로 나가도 흔들리지 않게 월드 픽셀로 묶는다.
   const groups = new Map();
   const singles = [];
   list.forEach((s) => {
     if (s.y == null || s.c === 'a') return;
+    if (nearIds.has(s.id)) { singles.push(s); return; }
     if (!cellMin) { singles.push(s); return; }
     const p = projectAt(s.y, s.x, zoom);
     const k = Math.floor(p.x / cellMin) + ':' + Math.floor(p.y / cellMin);
