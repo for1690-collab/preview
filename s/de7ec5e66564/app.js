@@ -33,6 +33,7 @@ const S = {
   searchData: null, searchLoading: false,
   menus: null, areas: null, geo: null,
   map: null, markers: {}, meMarker: null,
+  geoCentered: false, movedByUser: false, silentView: false,   // 지도 시점: 첫 GPS 확정 때 한 번만 내 위치로
   selectedId: null, adminStoreId: null, adm: null, admLoading: false, tempPass: null,
   timings: { started: performance.now() }
 };
@@ -454,7 +455,15 @@ function initMap() {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '© OpenStreetMap'
   }).addTo(S.map);
+  // 사용자가 지도를 직접 옮기거나 지역·매장으로 시점이 잡히면, 늦게 온 GPS로 끌어오지 않는다.
+  S.map.on('dragstart zoomstart', () => { if (!S.silentView) S.movedByUser = true; });
   drawMe();
+}
+/* 내 위치로 지도 시점을 옮긴다(프로그램이 옮긴 것이라 '사용자 이동'으로 치지 않는다). */
+function mapCenterTo(lat, lng, zoom) {
+  if (!S.map || lat == null || lng == null) return;
+  S.silentView = true;
+  try { S.map.setView([lat, lng], zoom, { animate: false }); } finally { S.silentView = false; }
 }
 function drawMe() {
   if (!S.map || !S.center) return;
@@ -1000,7 +1009,10 @@ function bindUI() {
     };
   });
   $('#adminBtn').onclick = openAdmin;
-  $('#recenterBtn').onclick = () => locate(true);
+  $('#recenterBtn').onclick = () => {
+    if (S.myPos) { mapCenterTo(S.myPos.lat, S.myPos.lng, 15); S.geoCentered = true; updateLocPill(); }
+    else locate(true);
+  };
   $('#retryGeo').onclick = () => locate(true);
 }
 
@@ -1020,6 +1032,11 @@ async function locate(asked) {
         S.centerLabel = r.sido + ' ' + r.name;
         S.regionLabel = S.centerLabel;
         loadRegion(r.key);
+      }
+      // 위치를 새로 받았으면 지도를 그 자리로: 첫 확정이거나 다시 눌렀을 때(asked)는 항상.
+      if (asked || !S.geoCentered) {
+        if (asked || !S.movedByUser) mapCenterTo(lat, lng, 15);
+        S.geoCentered = true;
       }
       $('#locPill').classList.remove('warn');
       updateLocPill();
