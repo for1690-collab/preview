@@ -1,0 +1,18 @@
+{
+  "name": "커피값 — 프랜차이즈 카페 매장 가격 비교",
+  "short_name": "커피값",
+  "description": "내 주변 프랜차이즈 카페 매장을 지도에서 찾고, 매장별 메뉴 가격을 비교합니다. (목업)",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FBF7F0",
+  "theme_color": "#FBF7F0",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "icons/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

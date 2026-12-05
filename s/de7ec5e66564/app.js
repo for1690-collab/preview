@@ -1,0 +1,889 @@
+/* 커피값 v0.4 — 전국판
+ * 구조: data/index.json(브랜드·지역 인덱스) → 지역 data/stores/{시도}-{시군구}[-n].json
+ *      → 전국 매장 검색은 data/search.json(이름·브랜드·지역번호만, 검색할 때만 받는다)
+ * 지도 마커는 '연 지역'만. 목록은 지역 단위 지연 로드. 이웃 지역은 유휴 시간에 미리 받는다.
+ * 다른 지역 미리 보기: 지역 선택(최근 본 지역·즐겨찾기 포함) + 지역명 검색 + 전국 매장 검색.
+ */
+const CFG = {
+  indexUrl: 'data/index.json',
+  searchUrl: 'data/search.json',
+  menusUrl: 'data/menus.json',
+  areasUrl: 'data/areas.json',
+  geoUrl: 'data/geo.json',
+  regionUrl: (k, p) => `data/stores/${encodeURIComponent(k)}${p ? '-' + p : ''}.json`,
+  keyPin: 'cafegap.pin.v1',
+  keyOverrides: 'cafegap.overrides.v1',
+  keyHistory: 'cafegap.history.v1',
+  keyRegion: 'cafegap.region.v1',
+  keyRecents: 'cafegap.recents.v1',
+  keyFavs: 'cafegap.favs.v1',
+  defaultPin: '1234',
+  prefetchRadiusKm: 22,
+  prefetchMax: 3,
+  searchMinChars: 2
+};
+
+const S = {
+  brands: {}, brandList: [], regions: [], regionById: {},
+  menuKeys: [], center: null, centerLabel: '', myPos: null,
+  regionKey: null, regionStores: {},        // key -> array
+  overrides: {}, history: [], pin: CFG.defaultPin,
+  recents: [], favs: [],
+  brand: 'all', sort: 'distance', radius: 0, q: '',
+  searchData: null, searchLoading: false,
+  menus: null, areas: null, geo: null,
+  map: null, markers: {}, meMarker: null,
+  selectedId: null, adminUnlocked: false, adminStoreId: null,
+  timings: { started: performance.now() }
+};
+
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const won = (n) => (n == null || isNaN(n)) ? '' : Number(n).toLocaleString('ko-KR') + '원';
+const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+
+function haversine(a, b) {
+  if (!a || !b || a.lat == null || a.lng == null || b.lat == null || b.lng == null) return null;
+  const R = 6371000, dLat = (b.lat - a.lat) * Math.PI / 180, dLng = (b.lng - a.lng) * Math.PI / 180;
+  const la1 = a.lat * Math.PI / 180, la2 = b.lat * Math.PI / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const fmtDist = (m) => m == null || isNaN(m) ? '' : (m < 1000 ? Math.round(m / 10) * 10 + 'm' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + 'km');
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+
+/* ── 가격 ── */
+function brandMenu(key) {
+  if (S.menus && S.menus[key]) return S.menus[key];
+  return [];
+}
+async function ensureMenus() {
+  if (S.menus) return;
+  try {
+    const r = await fetch(CFG.menusUrl, { cache: 'force-cache' });
+    const d = await r.json();
+    S.menus = d.brands || {};
+    S.menuKeys = d.menuKeys || S.menuKeys;
+  } catch (e) { S.menus = {}; }
+}
+async function ensureAreas() {
+  if (S.areas) return;
+  try {
+    const r = await fetch(CFG.areasUrl, { cache: 'force-cache' });
+    S.areas = await r.json();
+    S.regions.forEach((rg) => { rg.subs = S.areas[rg.key] || []; });
+  } catch (e) { S.areas = {}; }
+}
+
+function effectiveMenu(s) {
+  const b = S.brands[s.b];
+  if (!b) return [];
+  const seedOv = s.ov || {}, userOv = S.overrides[s.id] || {};
+  return brandMenu(s.b).map((m) => {
+    const base = { hot: m.hot, ice: m.ice };
+    const merged = Object.assign({}, base);
+    [seedOv[m.key], userOv[m.key]].forEach((ov) => {
+      if (!ov) return;
+      if (ov.hot != null) merged.hot = ov.hot;
+      if (ov.ice != null) merged.ice = ov.ice;
+    });
+    const uv = userOv[m.key];
+    return {
+      key: m.key, label: m.label, hot: merged.hot, ice: merged.ice, base,
+      est: !!m.est,
+      changed: !!uv && ((uv.hot != null && uv.hot !== base.hot) || (uv.ice != null && uv.ice !== base.ice))
+    };
+  });
+}
+function mainPrice(s) {
+  let m = effectiveMenu(s).find((x) => x.key === 'americano');
+  if (!m) {
+    const b = S.brands[s.b];
+    if (b && b.am) m = Object.assign({ key: 'americano', label: '아메리카노' }, b.am);
+    else return null;
+  }
+  const v = m.ice != null ? m.ice : m.hot;
+  if (v == null) return null;
+  return { value: v, hot: m.hot, ice: m.ice, diffHot: (m.hot != null && m.ice != null && m.hot !== m.ice) ? m.hot : null };
+}
+
+/* ── 위치·지역 ── */
+async function ensureGeoIndex() {
+  if (S.geo) return;
+  try {
+    const r = await fetch(CFG.geoUrl, { cache: 'force-cache' });
+    S.geo = await r.json();
+  } catch (e) { S.geo = []; }
+}
+function nearestRegionByDong(lat, lng) {
+  if (!S.geo || !S.geo.length) return null;
+  let best = null;
+  for (const [y, x, ri] of S.geo) {
+    const d = (lat - y) * (lat - y) + (lng - x) * (lng - x) * 0.62;
+    if (!best || d < best.d) best = { d, ri };
+  }
+  return best ? S.regions[best.ri] : null;
+}
+function nearestRegion(lat, lng) {
+  let best = null;
+  S.regions.forEach((r) => {
+    if (r.lat == null) return;
+    const d = haversine({ lat, lng }, { lat: r.lat, lng: r.lng });
+    if (!best || d < best.d) best = { d, r };
+  });
+  return best ? best.r : null;
+}
+function neighborsOf(key, limit) {
+  const me = S.regionById[key];
+  if (!me || me.lat == null) return [];
+  return S.regions
+    .filter((r) => r.key !== key && r.lat != null)
+    .map((r) => ({ r, d: haversine({ lat: me.lat, lng: me.lng }, { lat: r.lat, lng: r.lng }) }))
+    .filter((x) => x.d <= CFG.prefetchRadiusKm * 1000)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, limit)
+    .map((x) => x.r.key);
+}
+
+async function loadRegion(key, opts) {
+  opts = opts || {};
+  if (!key) return;
+  if (S.regionStores[key] && !opts.force) {
+    S.regionKey = key;
+    rememberRegion(key);
+    computeLocal();
+    render();
+    updateLocPill();
+    return;
+  }
+  const t0 = performance.now();
+  const btn = $('#regionName');
+  if (btn && !opts.silent) btn.textContent = '불러오는 중…';
+  const meta = S.regionById[key];
+  const parts = (meta && meta.parts) || 1;
+  try {
+    const urls = parts > 1
+      ? Array.from({ length: parts }, (_, i) => CFG.regionUrl(key, i + 1))
+      : [CFG.regionUrl(key)];
+    const payloads = await Promise.all(urls.map((u) => fetch(u, { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : { stores: [] })).catch(() => ({ stores: [] }))));
+    S.regionStores[key] = payloads.reduce((a, d) => a.concat(d.stores || []), []).map((s) => Object.assign({}, s, {
+      region: key,
+      lat: s.y != null ? s.y : null,
+      lng: s.x != null ? s.x : null
+    }));
+    S.timings['region_' + key] = Math.round(performance.now() - t0);
+    if (!opts.silent) {
+      S.regionKey = key;
+      rememberRegion(key);
+      computeLocal();
+      render();
+      updateLocPill();
+      prefetchNeighbors(key);
+    }
+  } catch (e) {
+    if (!opts.silent) toast('지역 정보를 불러오지 못했습니다.');
+  }
+}
+
+function updateLocPill() {
+  const el = $('#locText');
+  if (!el) return;
+  if (S.myPos) el.textContent = '현재 위치 · ' + (S.regionLabel || '');
+  else el.textContent = S.regionLabel ? '선택 지역 · ' + S.regionLabel : '위치 미확인';
+}
+
+function computeLocal() {
+  // 지금 보고 있는 지역이 내 위치 근처인지 (멀리 보는 중이면 거리 대신 주소만 보여 준다)
+  const r = S.regionById[S.regionKey];
+  S.inLocal = !S.myPos ? false : !!(r && r.lat != null && haversine(S.myPos, { lat: r.lat, lng: r.lng }) < 25000);
+}
+
+function rememberRegion(key) {
+  try { localStorage.setItem(CFG.keyRegion, key); } catch (e) {}
+  S.recents = [key].concat((S.recents || []).filter((k) => k !== key)).slice(0, 6);
+  store.set(CFG.keyRecents, S.recents);
+}
+
+let pfTimer = null;
+function prefetchNeighbors(key) {
+  const list = neighborsOf(key, CFG.prefetchMax);
+  const go = () => {
+    list.forEach((k, i) => {
+      if (S.regionStores[k]) return;
+      setTimeout(() => loadRegion(k, { silent: true }), i * 260);
+    });
+  };
+  if (pfTimer) clearTimeout(pfTimer);
+  if ('requestIdleCallback' in window) pfTimer = requestIdleCallback(go, { timeout: 3000 });
+  else pfTimer = setTimeout(go, 2000);
+}
+
+/* ── 목록 ── */
+function allStores() {
+  return S.regionKey && S.regionStores[S.regionKey] ? S.regionStores[S.regionKey] : [];
+}
+function visibleStores() {
+  const toks = queryTokens(S.q.trim());
+  let list = allStores().filter((s) => {
+    if (S.brand !== 'all' && s.b !== S.brand) return false;
+    if (toks.length) {
+      const b = S.brands[s.b] || {};
+      const hay = (s.n + ' ' + (b.name || '') + ' ' + (s.a || '') + ' ' + (s.n || '')).toLowerCase();
+      if (!toks.every((t) => hay.indexOf(t) >= 0)) return false;
+    }
+    return true;
+  }).map((s) => Object.assign({}, s, { dist: haversine(S.center, s) }));
+  if (S.radius) list = list.filter((s) => s.dist != null && s.dist <= S.radius + 30);
+  const far = (x) => (x == null ? Infinity : x);
+  if (S.sort === 'price') {
+    list.sort((a, b) => {
+      const pa = mainPrice(a), pb = mainPrice(b);
+      const va = pa ? pa.value : Infinity, vb = pb ? pb.value : Infinity;
+      if (va !== vb) return va - vb;
+      const da = far(a.dist), db = far(b.dist);
+      return da === db ? 0 : (da < db ? -1 : 1);
+    });
+  } else {
+    list.sort((a, b) => {
+      const da = far(a.dist), db = far(b.dist);
+      if (da === db) return a.n.localeCompare(b.n, 'ko');
+      return da < db ? -1 : 1;
+    });
+  }
+  return list;
+}
+
+function storeThumb(s) {
+  const base = s.p ? `assets/stores/${encodeURIComponent(s.id)}` : `assets/stores/brand-${s.b}`;
+  return `<img class="sthumb" src="${base}-160.webp?v=3" srcset="${base}-160.webp?v=3 160w, ${base}-320.webp?v=3 320w" sizes="56px" width="56" height="56" alt="" loading="lazy" decoding="async">`;
+}
+
+/* ── 전국 검색 ── */
+async function ensureSearchIndex() {
+  if (S.searchData || S.searchLoading) return S.searchData;
+  S.searchLoading = true;
+  try {
+    const t0 = performance.now();
+    const r = await fetch(CFG.searchUrl, { cache: 'force-cache' });
+    S.searchData = await r.json();
+    S.timings.searchIndexMs = Math.round(performance.now() - t0);
+  } catch (e) {
+    S.searchData = { rows: [], regions: [] };
+  }
+  S.searchLoading = false;
+  return S.searchData;
+}
+
+function queryTokens(q) {
+  return String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+}
+function globalMatches(q) {
+  if (!S.searchData || !q || q.length < CFG.searchMinChars) return [];
+  const toks = queryTokens(q);
+  if (!toks.length) return [];
+  const out = [];
+  for (const row of S.searchData.rows) {
+    const i = row.indexOf('|');
+    const j = row.indexOf('|', i + 1);
+    const b = row.slice(0, i), n = row.slice(i + 1, j), ri = +row.slice(j + 1);
+    const bn = (S.brands[b] || {}).name || '';
+    const hay = (bn + ' ' + n + ' ' + bn.replace(/\s/g, '')).toLowerCase();
+    if (toks.every((t) => hay.indexOf(t) >= 0)) {
+      out.push({ b, n, ri });
+      if (out.length >= 60) break;
+    }
+  }
+  return out;
+}
+
+function renderGlobalResults(q) {
+  const box = $('#globalResults');
+  if (!box) return;
+  if (!q || q.length < CFG.searchMinChars) { box.innerHTML = ''; box.hidden = true; return; }
+  if (!S.searchData) {
+    box.hidden = false;
+    box.innerHTML = `<div class="gshead">전국 매장 검색 준비 중…</div>`;
+    ensureSearchIndex().then(() => renderGlobalResults(S.q));
+    return;
+  }
+  const hits = globalMatches(q);
+  if (!hits.length) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="gshead">전국 검색 <b>${hits.length}곳</b><span>다른 지역 매장도 바로 열 수 있습니다</span></div>
+    <div class="gslist">${hits.map((h) => {
+    const b = S.brands[h.b] || { name: h.b, color: '#999', ink: '#fff', initial: '?' };
+    const r = S.regions[h.ri] || { key: '', sido: '', name: '' };
+    return `<button class="gsrow" data-b="${esc(h.b)}" data-n="${esc(h.n)}" data-rk="${esc(r.key)}">
+        <span class="gio" style="background:${b.color};color:${b.ink || '#fff'}">${esc((b.initial || '?').slice(0, 1))}</span>
+        <span class="gname"><b>${esc(h.n)}</b><span>${esc(b.name)} · ${esc(r.sido)} ${esc(r.name)}</span></span>
+        <span class="go">›</span></button>`;
+  }).join('')}</div>`;
+  $$('#globalResults .gsrow').forEach((btn) => {
+    btn.onclick = () => openFromSearch(btn.dataset.b, btn.dataset.n, btn.dataset.rk);
+  });
+}
+
+async function openFromSearch(brandKey, name, rkey) {
+  if (!rkey) return;
+  const r = S.regionById[rkey];
+  if (r && r.lat != null && rkey !== S.regionKey) {
+    S.center = { lat: r.lat, lng: r.lng };
+    S.centerLabel = r.sido + ' ' + r.name;
+    S.regionLabel = S.centerLabel;
+    S.myPos = null;
+    drawMe();
+    S.pendingFit = true;
+  }
+  await loadRegion(rkey);
+  updateLocPill();
+  const found = (S.regionStores[rkey] || []).find((s) => s.b === brandKey && s.n === name);
+  S.q = '';
+  const inp = $('#searchInput'); if (inp) inp.value = '';
+  render();
+  renderGlobalResults('');
+  if (found) openDetail(found.id);
+  else toast('해당 지역에서 매장을 찾지 못했습니다.');
+}
+
+function renderList(list) {
+  const ul = $('#storeList');
+  if (!list.length) {
+    const bb = S.brand !== 'all' ? (S.brands[S.brand] || {}) : null;
+    const hasGlobal = S.q && S.searchData && globalMatches(S.q.trim()).length > 0;
+    ul.innerHTML = `<li class="emptybox">${esc(S.regionLabel || '이 지역')}에 ${bb ? esc(bb.name) + ' ' : ''}매장이 없습니다.${
+      hasGlobal ? '<br>위 전국 검색 결과에서 매장을 눌러 보세요.'
+        : (S.q ? '<br>검색어를 지우거나 지역을 바꿔 보세요.' : '<br>지역을 골라 보세요.')}</li>`;
+    return;
+  }
+  const shown = list.slice(0, 400);
+  ul.innerHTML = shown.map((s) => {
+    const b = S.brands[s.b] || { name: s.b, color: '#999', ink: '#fff', initial: '?' };
+    const mp = mainPrice(s);
+    const priceHtml = mp
+      ? `<div class="p">${won(mp.value)}</div>${mp.diffHot ? `<div class="h">핫 ${won(mp.diffHot)}</div>` : ''}`
+      : `<div class="na">가격 미확인</div>`;
+    const approx = s.c === 'a' || s.c === 'n' ? '<span class="tag">위치 근사</span>' : '';
+    return `<li><button class="scard${s.id === S.selectedId ? ' sel' : ''}" data-id="${esc(s.id)}">
+      ${storeThumb(s)}
+      <div class="smain">
+        <div class="sbrand">${esc(b.name)}${approx}</div>
+        <div class="sname">${esc(s.n)}</div>
+        <div class="smeta">${s.dist != null && S.inLocal ? esc(fmtDist(s.dist)) + (s.a ? ' · ' : '') : ''}${esc(s.a || '주소 정보 없음')}</div>
+      </div>
+      <div class="sprice">${priceHtml}</div>
+    </button></li>`;
+  }).join('') + (list.length > shown.length
+    ? `<li class="listfoot">${list.length - shown.length}곳은 목록에 표시하지 않았습니다. 브랜드나 검색어로 좁혀 보세요.</li>` : '');
+}
+
+function renderChipCounts(list) {
+  $$('#brandChips .chip').forEach((c) => {
+    const k = c.dataset.brand;
+    const n = k === 'all' ? list.length : list.filter((s) => s.b === k).length;
+    const span = $('.n', c);
+    if (span) span.textContent = n ? String(n) : '';
+  });
+}
+
+function renderSummary(list) {
+  const el = $('#summary');
+  const prices = list.map((s) => mainPrice(s)).filter(Boolean).map((p) => p.value);
+  const low = prices.length ? Math.min.apply(null, prices) : null;
+  const parts = [`<b>${esc(S.regionLabel || '지역')}</b> · 매장 <b>${list.length}곳</b>`];
+  if (low != null) parts.push(`아메리카노 최저 <b>${won(low)}</b>`);
+  el.innerHTML = `<span class="s1">${parts.join(' · ')}</span>`;
+}
+
+/* ── 지도 ── */
+function initMap() {
+  if (typeof L === 'undefined') return;
+  S.map = L.map('map', { zoomControl: false, attributionControl: true, preferCanvas: true })
+    .setView([S.center.lat, S.center.lng], 12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© OpenStreetMap'
+  }).addTo(S.map);
+  drawMe();
+}
+function drawMe() {
+  if (!S.map || !S.center) return;
+  if (!S.meMarker) {
+    S.meMarker = L.marker([S.center.lat, S.center.lng], {
+      icon: L.divIcon({ className: '', html: '<div class="mecoffeedot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] })
+    }).addTo(S.map);
+  } else S.meMarker.setLatLng([S.center.lat, S.center.lng]);
+}
+function drawMarkers(list) {
+  if (!S.map) return;
+  const keep = {};
+  list.forEach((s) => {
+    if (s.y == null || s.c === 'a') return;
+    keep[s.id] = true;
+    const b = S.brands[s.b] || { color: '#999', ink: '#fff' };
+    const cls = 'mk' + (s.id === S.selectedId ? ' sel' : '') + (s.c === 'e' ? '' : ' osm');
+    const size = s.id === S.selectedId ? 42 : 30;
+    const icon = L.divIcon({
+      className: '', iconSize: [size, size], iconAnchor: [size / 2, size],
+      html: `<div class="${cls}" style="background:${b.color};color:${b.ink || '#fff'}" title="${esc(s.n)}"><b>${esc((b.initial || '?').slice(0, 2))}</b></div>`
+    });
+    if (S.markers[s.id]) S.markers[s.id].setLatLng([s.y, s.x]).setIcon(icon);
+    else {
+      const mk = L.marker([s.y, s.x], { icon, riseOnHover: true }).addTo(S.map);
+      mk.on('click', () => openDetail(s.id));
+      S.markers[s.id] = mk;
+    }
+  });
+  Object.keys(S.markers).forEach((id) => {
+    if (!keep[id]) { S.map.removeLayer(S.markers[id]); delete S.markers[id]; }
+  });
+}
+function fitView(list) {
+  if (!S.map) return;
+  const pts = list.filter((s) => s.y != null && s.c !== 'a').map((s) => [s.y, s.x]).slice(0, 400);
+  if (!pts.length) return;
+  pts.push([S.center.lat, S.center.lng]);
+  S.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 90], paddingBottomRight: [30, 320], maxZoom: 16 });
+}
+
+/* ── 렌더 ── */
+function render() {
+  const list = visibleStores();
+  renderChipCounts(list);
+  renderSummary(list);
+  renderList(list);
+  drawMarkers(list);
+  const rn = $('#regionName');
+  if (rn) rn.textContent = S.regionLabel || '지역 선택';
+  if (S.pendingFit) { S.pendingFit = false; fitView(list); }
+}
+
+/* ── 상세 ── */
+const ICO = {
+  pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+  clock: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.5V12l3 2"/></svg>',
+  info: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5.4M12 7.8v.2"/></svg>'
+};
+
+function findStore(id) {
+  return allStores().find((x) => x.id === id) || null;
+}
+
+async function openDetail(id) {
+  const s = findStore(id);
+  if (!s) return;
+  if (!S.menus) await ensureMenus();
+  S.selectedId = id;
+  renderDetail(s);
+  $('#detailPage').classList.add('open');
+  $('#detailPage').setAttribute('aria-hidden', 'false');
+  render();
+  if (S.map && s.y != null) S.map.setView([s.y, s.x], Math.max(S.map.getZoom(), 15));
+}
+
+function renderDetail(s) {
+  const b = S.brands[s.b] || { name: s.b, color: '#999', ink: '#fff', initial: '?', menu: [] };
+  const menu = effectiveMenu(s).filter((m) => m.hot != null || m.ice != null);
+  const mp = mainPrice(s);
+  $('#detailSide').textContent = mp ? '아메리카노 ' + won(mp.value) : '가격 미확인';
+  const base = S.myPos || S.center;
+  const dist = haversine(base, s);
+  const distLabel = S.myPos ? '내 위치에서' : '이 지역 중심에서';
+
+  const rows = menu.map((m) => {
+    let cell;
+    if (m.hot != null && m.ice != null && m.hot === m.ice) cell = won(m.ice);
+    else if (m.hot != null && m.ice != null) cell = `${won(m.hot)}<span class="temp">HOT</span><br>${won(m.ice)}<span class="temp">ICE</span>`;
+    else if (m.ice != null) cell = `${won(m.ice)}<span class="temp">ICE</span>`;
+    else cell = `${won(m.hot)}<span class="temp">HOT</span>`;
+    const mi = `assets/menu/${encodeURIComponent(s.b + '-' + m.key)}.webp?v=3`;
+    return `<tr><td class="mimg"><img src="${mi}" width="44" height="44" alt="" loading="lazy" decoding="async"></td>
+      <td class="mn">${esc(m.label)}</td><td class="pr${m.changed ? ' changed' : ''}">${cell}</td></tr>`;
+  }).join('');
+
+  const others = allStores().filter((x) => x.b === s.b && x.id !== s.id)
+    .map((x) => Object.assign({}, x, { dist: haversine(base, x) }))
+    .sort((a, c) => (a.dist == null ? Infinity : a.dist) - (c.dist == null ? Infinity : c.dist))
+    .slice(0, 3);
+  const sbRows = others.map((o) => {
+    const p = mainPrice(o);
+    return `<div class="sbrow"><div class="nm">${esc(o.n)}<div class="ds">${o.dist == null ? '거리 미확인' : esc(fmtDist(o.dist))}</div></div>
+      <div class="pv">${p ? won(p.value) : '미확인'}</div></div>`;
+  }).join('');
+
+  const idq = encodeURIComponent(s.id);
+  const gallery = [1, 2, 3].map((n) => {
+    const f = !s.p ? `assets/stores/brand-${s.b}-640.webp?v=3`
+      : (n === 1 ? `assets/stores/${idq}-640.webp?v=3` : `assets/stores/${idq}-640-${n}.webp?v=3`);
+    return `<figure class="gslide"><img src="${f}" width="640" height="420" alt="${esc(s.n)} 매장 사진" loading="${n === 1 ? 'eager' : 'lazy'}" decoding="async"></figure>`;
+  }).join('');
+
+  const coordNote = s.c === 'e' ? '' : (s.c === 'a' ? '<span class="badge warn">위치 근사(지역 중심)</span>' : '<span class="badge warn">위치 근사(도로 기준)</span>');
+
+  $('#detailBody').innerHTML = `
+    <div class="gallery"><div class="gtrack">${gallery}</div><div class="gdots"><i></i><i></i><i></i></div></div>
+    <div class="dhero">
+      <div class="slogo" style="background:${b.color};color:${b.ink || '#fff'}">${esc(b.initial || '?')}</div>
+      <div><h1>${esc(s.n)}</h1><div class="bname">${esc(b.name)}${b.fullName ? ' · ' + esc(b.fullName) : ''}</div></div>
+    </div>
+    <div class="metarows">
+      <div class="metarow">${ICO.pin}<span>${esc(s.a || '주소 정보 없음')}</span></div>
+      <div class="metarow">${ICO.pin}<span>${distLabel} ${dist == null ? '거리 미확인' : esc(fmtDist(dist))}</span></div>
+      ${s.h ? `<div class="metarow">${ICO.clock}<span>${esc(s.h)}</span></div>` : ''}
+      ${s.t ? `<div class="metarow">${ICO.info}<span>${esc(s.t)}</span></div>` : ''}
+      <div class="metarow">${ICO.info}<span>전국 ${b.nationalStores ? b.nationalStores.toLocaleString('ko-KR') + '곳' : '매장 수 미확인'}</span></div>
+    </div>
+    ${coordNote ? `<div class="badgebar">${coordNote}</div>` : ''}
+    <div class="panel">
+      <h2>매장 가격<span class="hint">${esc(b.name)}</span></h2>
+      ${menu.length ? `<table class="pricetable"><tbody>${rows}</tbody></table>` : `<p class="notice">이 매장의 가격이 아직 입력되지 않았습니다.</p>`}
+    </div>
+    ${others.length ? `<div class="panel"><h2>같은 브랜드 다른 매장<span class="hint">매장마다 가격이 다릅니다</span></h2><div class="samebrand">${sbRows}</div></div>` : ''}
+    <div class="actions">
+      <button class="btn primary" id="detailEdit">가격 수정 (관리자)</button>
+      <button class="btn ghost" id="detailGoRegion">이 지역 지도 열기</button>
+    </div>`;
+  $('#detailEdit').onclick = () => { S.adminStoreId = s.id; openAdmin(); };
+  $('#detailGoRegion').onclick = () => {
+    $('#detailPage').classList.remove('open');
+    $('#detailPage').setAttribute('aria-hidden', 'true');
+    if (S.map && s.y != null) S.map.setView([s.y, s.x], 14);
+  };
+  bindGallery();
+}
+
+function bindGallery() {
+  const track = $('.gtrack'), dots = $$('.gdots i');
+  if (!track) return;
+  const up = () => {
+    const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+    dots.forEach((d, n) => d.classList.toggle('on', n === i));
+  };
+  track.addEventListener('scroll', up, { passive: true });
+  up();
+}
+
+/* ── 지역 선택 ── */
+async function openRegions() {
+  if (!S.areas) { await ensureAreas(); }
+  renderRegions('');
+  $('#regionPage').classList.add('open');
+  $('#regionPage').setAttribute('aria-hidden', 'false');
+  const inp = $('#regionSearch');
+  if (inp) setTimeout(() => inp.focus(), 60);
+}
+function isFav(k) { return (S.favs || []).indexOf(k) >= 0; }
+function toggleFav(k) {
+  S.favs = isFav(k) ? S.favs.filter((x) => x !== k) : [k].concat(S.favs || []);
+  store.set(CFG.keyFavs, S.favs);
+}
+
+function renderRegions(q) {
+  const body = $('#regionBody');
+  const ql = (q || '').trim();
+  const key = S.regionKey;
+  const rowHtml = (r) => `<div class="rrow">
+      <button class="rbtn${r.key === key ? ' on' : ''}" data-rk="${esc(r.key)}">
+        <span class="rn">${esc(r.name)}<i class="sub">${esc((r.subs || []).slice(0, 2).join(' · '))}</i></span>
+        <span class="n">${r.count ? r.count.toLocaleString('ko-KR') + '곳' : '준비 중'}</span>
+      </button>
+      <button class="star${isFav(r.key) ? ' on' : ''}" data-fav="${esc(r.key)}" aria-label="즐겨찾기">★</button>
+    </div>`;
+
+  let html = `<input id="regionSearch" class="searchinput" style="width:100%;margin:6px 0 10px" placeholder="지역 검색 (예: 부천, 해운대, 분당)" value="${esc(ql)}">`;
+
+  if (!ql) {
+    const recent = (S.recents || []).map((k) => S.regionById[k]).filter(Boolean);
+    const favs = (S.favs || []).map((k) => S.regionById[k]).filter(Boolean);
+    if (favs.length) {
+      html += `<div class="rgroup">즐겨찾는 지역</div><div class="rklist">${favs.map((r) =>
+        `<button class="rkchip" data-rk="${esc(r.key)}">★ ${esc(r.sido)} ${esc(r.name)}<span>${r.count}곳</span></button>`).join('')}</div>`;
+    }
+    if (recent.length) {
+      html += `<div class="rgroup">최근 본 지역</div><div class="rklist">${recent.map((r) =>
+        `<button class="rkchip" data-rk="${esc(r.key)}">${esc(r.sido)} ${esc(r.name)}<span>${r.count}곳</span></button>`).join('')}</div>`;
+    }
+  }
+
+  html += '<div class="rlist">';
+  const bySido = {};
+  S.regions.forEach((r) => { (bySido[r.sido] = bySido[r.sido] || []).push(r); });
+  const score = (r, sido) => {
+    if (!ql) return 0;
+    if (r.name === ql) return 5;
+    if (r.name.indexOf(ql) === 0) return 4;
+    if (r.name.indexOf(ql) >= 0) return 3;
+    if ((r.subs || []).some((d) => d.indexOf(ql) === 0)) return 2;
+    if ((r.subs || []).some((d) => d.indexOf(ql) >= 0)) return 1;
+    if (sido.indexOf(ql) >= 0) return 0.5;
+    return 0;
+  };
+  let found = 0;
+  Object.keys(bySido).forEach((sido) => {
+    let list = bySido[sido]
+      .map((r) => ({ r, sc: score(r, sido) }))
+      .filter((x) => !ql || x.sc > 0)
+      .sort((a, b) => (b.sc - a.sc) || (b.r.count - a.r.count));
+    if (!list.length) return;
+    found += list.length;
+    html += `<div class="rgroup">${esc(sido)}</div>`;
+    list.forEach((x) => { html += rowHtml(x.r); });
+  });
+  html += '</div>';
+  if (ql && !found) {
+    html = html.replace('<div class="rlist"></div>', '') + `<div class="emptybox">‘${esc(ql)}’ 지역이 없습니다.<br>매장명으로 찾으려면 아래 검색창에 브랜드나 매장명을 넣어 보세요.</div>`;
+  }
+  body.innerHTML = html;
+  bindRegionBody();
+  $('#regionSearch').oninput = (e) => {
+    const v = e.target.value;
+    const sel = e.target.selectionStart;
+    renderRegions(v);
+    const el = $('#regionSearch');
+    if (el) { el.focus(); el.setSelectionRange(sel, sel); }
+  };
+}
+
+function bindRegionBody() {
+  $$('#regionBody [data-rk]').forEach((btn) => {
+    btn.onclick = () => {
+      const rk = btn.dataset.rk;
+      const r = S.regionById[rk];
+      $('#regionPage').classList.remove('open');
+      $('#regionPage').setAttribute('aria-hidden', 'true');
+      if (r && r.lat != null) {
+        S.center = { lat: r.lat, lng: r.lng };
+        S.centerLabel = r.sido + ' ' + r.name;
+        S.regionLabel = S.centerLabel;
+        S.myPos = null;
+        drawMe();
+        S.pendingFit = true;
+      }
+      loadRegion(rk);
+    };
+  });
+  $$('#regionBody [data-fav]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      toggleFav(btn.dataset.fav);
+      renderRegions($('#regionSearch') ? $('#regionSearch').value : '');
+    };
+  });
+}
+
+/* ── 관리자 ── */
+function openAdmin() {
+  $('#adminPage').classList.add('open');
+  $('#adminPage').setAttribute('aria-hidden', 'false');
+  renderAdmin();
+}
+function renderAdmin() {
+  const body = $('#adminBody'), side = $('#adminSide'), title = $('#adminTitle');
+  if (!S.adminUnlocked) {
+    title.textContent = '관리자 모드'; side.textContent = '';
+    body.innerHTML = `<div class="admlock">
+      <h2>관리자 잠금</h2><p>매장 가격을 직접 고치는 화면입니다.<br>목업이라 서버 인증 없이 PIN만 확인합니다.</p>
+      <input id="pinInput" type="tel" inputmode="numeric" maxlength="8" placeholder="PIN">
+      <div id="pinErr"></div>
+      <button class="btn primary" id="pinGo">들어가기</button>
+      <p class="admnote">기본 PIN은 <b>1234</b>입니다.</p></div>`;
+    const go = () => {
+      if (($('#pinInput').value || '').trim() === S.pin) {
+        S.adminUnlocked = true; renderAdmin();
+        if (S.adminStoreId) openEditor(S.adminStoreId);
+      } else { $('#pinErr').textContent = 'PIN이 맞지 않습니다.'; $('#pinInput').value = ''; }
+    };
+    $('#pinGo').onclick = go;
+    $('#pinInput').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    return;
+  }
+  if (S.adminStoreId) { renderEditor(S.adminStoreId); return; }
+  title.textContent = '관리자 모드'; side.textContent = '잠금 해제됨';
+  const list = visibleStores().slice(0, 30);
+  body.innerHTML = `<div class="warnbox">고친 값은 이 기기에만 저장됩니다(목업).</div>
+    <div class="adminsec"><h3>매장 고르기</h3>${list.map((s) => `<button class="storepick" data-id="${esc(s.id)}">
+      <span class="sl" style="background:${(S.brands[s.b] || {}).color || '#999'};color:#fff">${esc(((S.brands[s.b] || {}).initial || '?').slice(0, 1))}</span>
+      <span class="nm"><b>${esc(s.n)}</b><span>${esc((S.brands[s.b] || {}).name || '')}</span></span><span class="ch">수정›</span></button>`).join('')}</div>`;
+  $$('.storepick').forEach((b) => { b.onclick = () => openEditor(b.dataset.id); });
+}
+function openEditor(id) {
+  S.adminStoreId = id;
+  $('#adminPage').classList.add('open');
+  $('#adminPage').setAttribute('aria-hidden', 'false');
+  if (!S.adminUnlocked) { renderAdmin(); return; }
+  renderEditor(id);
+}
+function renderEditor(id) {
+  const s = findStore(id);
+  if (!s) return;
+  const b = S.brands[s.b] || {};
+  $('#adminTitle').textContent = '가격 수정';
+  $('#adminSide').textContent = s.n;
+  const menu = effectiveMenu(s);
+  $('#adminBody').innerHTML = `<div class="adminsec"><h3>${esc(s.n)}</h3>
+    ${menu.map((m) => `<div class="editrow"><div class="lbl">${esc(m.label)}</div>
+      <div class="pin"><span>HOT</span><input class="edin" data-k="${m.key}" data-t="hot" type="number" inputmode="numeric" value="${m.hot != null ? m.hot : ''}" placeholder="-"></div>
+      <div class="pin"><span>ICE</span><input class="edin" data-k="${m.key}" data-t="ice" type="number" inputmode="numeric" value="${m.ice != null ? m.ice : ''}" placeholder="-"></div>
+    </div>`).join('')}
+    <button class="btn primary" id="savePrice" style="margin-top:12px">저장</button></div>`;
+  $('#savePrice').onclick = () => {
+    const ov = S.overrides[s.id] || {};
+    $$('.edin').forEach((inp) => {
+      const k = inp.dataset.k, t = inp.dataset.t, v = inp.value.trim();
+      ov[k] = ov[k] || {};
+      if (v === '') delete ov[k][t]; else ov[k][t] = Number(v);
+    });
+    S.overrides[s.id] = ov;
+    store.set(CFG.keyOverrides, S.overrides);
+    toast('저장했습니다.');
+    render();
+    $('#adminPage').classList.remove('open');
+  };
+}
+
+/* ── UI ── */
+function toast(msg) {
+  const t = $('#toast');
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add('on');
+  setTimeout(() => t.classList.remove('on'), 1900);
+}
+
+function buildChips() {
+  const wrap = $('#brandChips');
+  wrap.innerHTML = S.brandList.map((b) => {
+    const soon = (b.collected || 0) === 0;
+    return `<button class="chip${soon ? ' soon' : ''}" data-brand="${b.key}" title="${esc(b.name)}${soon ? ' · 매장 목록 준비 중' : (b.nationalStores ? ' · 전국 ' + b.nationalStores.toLocaleString('ko-KR') + '곳' : '')}"><i class="b" style="background:${b.color}"></i>${esc(b.name)}${soon ? '<span class="soonbadge">준비중</span>' : '<span class="n"></span>'}</button>`;
+  }).join('');
+  wrap.insertAdjacentHTML('afterbegin', '<button class="chip on" data-brand="all">전체<span class="n"></span></button>');
+  wrap.addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    S.brand = chip.dataset.brand;
+    $$('#brandChips .chip').forEach((c) => c.classList.toggle('on', c === chip));
+    render();
+  });
+}
+
+function bindUI() {
+  $('#radiusSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.radius = Number(b.dataset.r);
+    $$('#radiusSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    render();
+  });
+  $('#sortSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.sort = b.dataset.s;
+    $$('#sortSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    render();
+  });
+  $('#storeList').addEventListener('click', (e) => {
+    const card = e.target.closest('.scard');
+    if (card) openDetail(card.dataset.id);
+  });
+  $('#regionBtn').onclick = openRegions;
+  let t = null;
+  $('#searchInput').addEventListener('input', (e) => {
+    clearTimeout(t);
+    const v = e.target.value;
+    t = setTimeout(() => {
+      S.q = v;
+      render();
+      renderGlobalResults(v.trim());
+    }, 140);
+  });
+  $$('[data-close]').forEach((b) => {
+    b.onclick = () => {
+      const p = b.dataset.close;
+      $(`#${p}`).classList.remove('open');
+      $(`#${p}`).setAttribute('aria-hidden', 'true');
+      if (p === 'adminPage') S.adminStoreId = null;
+    };
+  });
+  $('#adminBtn').onclick = openAdmin;
+  $('#recenterBtn').onclick = () => locate(true);
+  $('#retryGeo').onclick = () => locate(true);
+}
+
+/* ── 위치 ── */
+async function locate(asked) {
+  if (!navigator.geolocation) { geoFallback(); return; }
+  await ensureGeoIndex();
+  $('#locPill').classList.add('warn');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
+      S.center = { lat, lng };
+      S.myPos = { lat, lng };
+      drawMe();
+      const r = nearestRegionByDong(lat, lng) || nearestRegion(lat, lng);
+      if (r) {
+        S.centerLabel = r.sido + ' ' + r.name;
+        S.regionLabel = S.centerLabel;
+        loadRegion(r.key);
+      }
+      $('#locPill').classList.remove('warn');
+      updateLocPill();
+      $('#geobanner').hidden = true;
+    },
+    () => { $('#geobanner').hidden = false; geoFallback(); },
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+  );
+}
+function geoFallback() {
+  const saved = (() => { try { return localStorage.getItem(CFG.keyRegion); } catch (e) { return null; } })();
+  const r = (saved && S.regionById[saved]) || S.regionById['경기-부천시'] || S.regions[0];
+  if (r) {
+    S.center = { lat: r.lat, lng: r.lng };
+    S.regionLabel = r.sido + ' ' + r.name;
+    loadRegion(r.key);
+  }
+  $('#locPill').classList.add('warn');
+  updateLocPill();
+  $('#geoMsg').textContent = '현재 위치를 확인하지 못했습니다. 지역을 골라 보세요.';
+}
+
+/* ── 부트 ── */
+async function boot() {
+  S.pin = store.get(CFG.keyPin, CFG.defaultPin) || CFG.defaultPin;
+  S.overrides = store.get(CFG.keyOverrides, {}) || {};
+  S.history = store.get(CFG.keyHistory, []) || [];
+  S.recents = store.get(CFG.keyRecents, []) || [];
+  S.favs = store.get(CFG.keyFavs, []) || [];
+
+  const t0 = performance.now();
+  let idx;
+  try {
+    const r = await fetch(CFG.indexUrl, { cache: 'no-cache' });
+    idx = await r.json();
+  } catch (e) {
+    $('#storeList').innerHTML = '<li class="emptybox">데이터를 읽지 못했습니다.</li>';
+    return;
+  }
+  S.timings.indexMs = Math.round(performance.now() - t0);
+  S.timings.indexBytes = Math.round(new Blob([JSON.stringify(idx)]).size);
+
+  S.brands = {}; idx.brands.forEach((b) => { S.brands[b.key] = b; });
+  S.brandList = idx.brands; S.menuKeys = idx.menuKeys; S.regions = idx.regions;
+  S.regionById = {}; idx.regions.forEach((r) => { S.regionById[r.key] = r; });
+  S.center = { lat: 37.4664, lng: 126.8224 };
+  S.regionLabel = '경기 부천시';
+  S.stats = idx.stats;
+
+  buildChips(); initMap(); bindUI();
+  render();
+  locate(false);
+  // 전국 검색 인덱스는 첫 화면이 끝난 뒤 유휴 시간에 미리 받아 둔다(검색 첫 입력을 빠르게)
+  const warm = () => setTimeout(() => ensureSearchIndex(), 4000);
+  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 8000 }); else warm();
+  window.__cafeTimings = S.timings;
+  window.__cafeReady = true;
+}
+
+boot();
