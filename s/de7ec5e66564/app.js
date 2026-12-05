@@ -462,7 +462,7 @@ const MAPK = {
   css: 'vendor/maplibre/maplibre-gl.css',
   cdnJs: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
   cdnCss: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
-  light: 'https://tiles.openfreemap.org/styles/liberty',    // 라이트(기본)
+  light: 'https://tiles.openfreemap.org/styles/bright',    // 라이트(기본)
   dark: 'https://tiles.openfreemap.org/styles/fiord',       // 야간 모드
   loading: null, ready: false, styleOk: false, busy: false, styleFailed: false,
   styleTimer: null, retried: false
@@ -712,10 +712,40 @@ function addDongLabels() {
   } catch (e) {}
 }
 
+function enrichStyle() {
+  try {
+    const m = S.map; const st = m.getStyle() || {};
+    const srcs = Object.keys(st.sources || {});
+    const src = srcs.indexOf('openmaptiles') >= 0 ? 'openmaptiles' : srcs[0];
+    let hasBld = false;
+    (st.layers || []).forEach((l) => {
+      const id = (l.id || '').toLowerCase(), sl = l['source-layer'] || '';
+      if (sl === 'building' && l.type === 'fill') {
+        hasBld = true;
+        try {
+          m.setPaintProperty(l.id, 'fill-color', MAPS.dark ? '#2C2825' : '#EFE6DA');
+          m.setPaintProperty(l.id, 'fill-opacity', 0.95);
+        } catch (e) {}
+      }
+      if ((sl === 'park' || sl === 'landcover' || sl === 'landuse') && l.type === 'fill') {
+        try { m.setLayoutProperty(l.id, 'visibility', 'visible'); } catch (e) {}
+        if (/park|grass|wood|forest/.test(id)) { try { m.setPaintProperty(l.id, 'fill-opacity', 0.85); } catch (e) {} }
+      }
+    });
+    if (!hasBld && src) {
+      m.addLayer({
+        id: 'bld2d', type: 'fill', source: src, 'source-layer': 'building', minzoom: 12.5,
+        paint: { 'fill-color': MAPS.dark ? '#2C2825' : '#EFE6DA', 'fill-opacity': 0.95 }
+      }, firstSymbolId());
+    }
+  } catch (e) {}
+}
+
 function decorateStyle() {
   if (!S.map || !MAPK.styleOk) return;
   koreanLabels();
   addDongLabels();
+  enrichStyle();
   try {
     const m = S.map;
     if (m.getLayer('bld3d')) m.removeLayer('bld3d');
