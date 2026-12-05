@@ -38,6 +38,35 @@ body.gated #gate{display:block}
 .gate-back{border:0;background:none;padding:4px 0;margin-top:6px;font-size:12px;font-weight:800;color:#A08A80}
 .gate-note{margin-top:8px;padding:9px 11px;border-radius:11px;background:#FBF4F0;color:#7A675F;font-size:11.5px;line-height:1.5;word-break:keep-all}
 .gate-note b{color:#C4475C}
+/* ── 가입 폼: 선택 항목·동의·동의서 시트 (2026-12-05) ── */
+.gate-f select{width:100%;height:44px;border:1.5px solid #EDE3DE;border-radius:12px;background:#FDFBFA;padding:0 10px;
+  font-size:16px;color:#2B211D;font-weight:600;outline:none;-webkit-appearance:none;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,#B09A90 50%),linear-gradient(135deg,#B09A90 50%,transparent 50%);
+  background-position:calc(100% - 17px) 20px,calc(100% - 12px) 20px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+.gate-f select:focus{border-color:#C4475C;background-color:#fff}
+.gate-opt{display:flex;align-items:baseline;gap:6px;margin-top:13px;padding-top:9px;border-top:1px dashed #F0E5DF}
+.gate-opt b{font-size:11.5px;font-weight:900;color:#8A7770;letter-spacing:-.1px}
+.gate-opt span{font-size:10.5px;color:#B3A29A;font-weight:700}
+.gate-chips{display:flex;flex-wrap:wrap;gap:5px}
+.gate-chips .chip{height:29px;padding:0 9px;border-radius:999px;border:1.5px solid #EDE3DE;background:#FDFBFA;
+  font-size:11.5px;font-weight:800;color:#8A7770;letter-spacing:-.2px}
+.gate-chips .chip.on{border-color:#C4475C;background:#FFF1F4;color:#B03A50}
+.gate-agree{margin-top:11px;padding:9px 10px 7px;border-radius:12px;background:#FBF6F4;border:1px solid #F0E5DF}
+.gate-chk{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12px;color:#4E403A;font-weight:700;line-height:1.35}
+.gate-chk input{width:18px;height:18px;accent-color:#C4475C;flex:0 0 auto}
+.gate-chk span{flex:1;word-break:keep-all}
+.gate-chk b{color:#C4475C;font-weight:900}
+.gate-link{border:0;background:none;padding:2px 1px;font-size:11.5px;font-weight:800;color:#8A7770;text-decoration:underline;text-underline-offset:2px;flex:0 0 auto}
+.gate-doc{max-height:52vh;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:8px;padding:2px 2px 0;font-size:11.5px;line-height:1.6;color:#5A4A43;word-break:keep-all}
+.gate-tbl{width:100%;border-collapse:collapse;margin:2px 0 8px;font-size:10.5px}
+.gate-tbl th{background:#FBF0F2;color:#8A4A56;font-weight:900;padding:5px 5px;border:1px solid #F0E0E4;text-align:left}
+.gate-tbl td{padding:5px 5px;border:1px solid #F0E0E4;color:#5A4A43;vertical-align:top}
+.gate-tbl td b{color:#C4475C}
+.gate-doc p{margin:0 0 5px}
+.gate-docfoot{margin-top:8px;padding-top:7px;border-top:1px dashed #EADFD9;color:#9A8A82;font-size:10.5px}
+@media (max-height:700px){
+  .gate-doc{max-height:46vh}
+}
 .gate-temp{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:11px;background:#FFF3F5;border:1px dashed #E8A9B6;margin-top:8px}
 .gate-temp code{flex:1;font-family:ui-monospace,Menlo,monospace;font-size:18px;letter-spacing:2px;font-weight:900;color:#B03A50}
 .gate-foot{font-size:10.5px;color:#B3A29A;font-weight:700;text-align:center;line-height:1.5;word-break:keep-all}

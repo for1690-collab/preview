@@ -14,6 +14,11 @@
   var NOARG = { authState: 1, authSetup: 1, authSignup: 1, authLogin: 1 };
   var A = window.CafeAuth = { tok: '', user: null, remember: true, key: null, ready: false, api: API };
 
+  /* ── 가입 폼 상태 (동의서를 보러 갔다 와도 입력이 남는다) ── */
+  var SIGNUP_BRANDS = ['메가커피', '컴포즈커피', '스타벅스', '이디야', '빽다방', '투썸플레이스', '매머드', '바나프레소', '우지커피'];
+  var CONSENT_VER = 'cp-consent-2026-12';
+  var sg = { nick: '', email: '', phone: '', id: '', age: '', gen: '', it: [], area: '', c1: false, c2: false };
+
   /* ── 작은 다리(iframe) RPC — 비밀번호가 주소창·기록에 남지 않는다 ── */
   var seq = 0, pend = {}, bridgeReady = false, waiters = [], made = false, target = null;
   function post(msg) {
@@ -101,6 +106,20 @@
     b.textContent = on ? '확인 중…' : (label || '로그인');
   }
   function body(html) { var b = $('gateBody'); if (b) b.innerHTML = html; }
+  /** 지금 화면에 적힌 가입 값을 기억한다(비밀번호는 기억하지 않는다). */
+  function snapSignup() {
+    if (($('uNick') || $('uEmail'))) {
+      sg.nick = ($('uNick') || {}).value || '';
+      sg.email = ($('uEmail') || {}).value || '';
+      sg.phone = ($('uPhone') || {}).value || '';
+      sg.id = ($('uId') || {}).value || '';
+      sg.age = ($('uAge') || {}).value || '';
+      sg.gen = ($('uGen') || {}).value || '';
+      sg.area = ($('uArea') || {}).value || '';
+      sg.c1 = $('uAgree1') ? !!$('uAgree1').checked : sg.c1;
+      sg.c2 = $('uAgree2') ? !!$('uAgree2').checked : sg.c2;
+    }
+  }
   function hideGate() {
     document.body.classList.remove('gated');
     setTimeout(function () {
@@ -156,6 +175,7 @@
     body('<div class="gate-h"><b>관리자 계정 만들기</b><span>처음 한 번만 하는 설정입니다(동환 님)</span></div>'
       + '<label class="gate-f"><span>아이디</span><input id="sId" type="text" value="admin" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="아이디"></label>'
       + '<label class="gate-f"><span>이름</span><input id="sName" type="text" value="동환" placeholder="동환"></label>'
+      + '<label class="gate-f"><span>이메일 (선택 — 비밀번호 재설정에 씁니다)</span><input id="sEmail" type="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="name@example.com"></label>'
       + '<label class="gate-f"><span>비밀번호 (8자 이상)</span><input id="sPw" type="password" autocomplete="new-password"></label>'
       + '<label class="gate-f"><span>비밀번호 확인</span><input id="sPw2" type="password" autocomplete="new-password"></label>'
       + '<div class="gate-msg" id="gMsg"></div>'
@@ -166,18 +186,95 @@
     setTimeout(function () { var i = $('sId'); if (i) { try { i.focus(); i.select(); } catch (e) {} } }, 80);
   }
   function viewSignup() {
-    body('<div class="gate-h"><b>회원 가입</b><span>본인 정보로 직접 만들어 주세요</span></div>'
-      + '<label class="gate-f"><span>이름</span><input id="uName" type="text" autocomplete="name" placeholder="홍길동"></label>'
-      + '<label class="gate-f"><span>휴대폰 번호</span><input id="uPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="010-0000-0000"></label>'
-      + '<label class="gate-f"><span>아이디</span><input id="uId" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="영문·숫자 3~20자"></label>'
+    body('<div class="gate-h"><b>회원 가입</b><span>가입 신청 뒤 관리자 승인이 있어야 열립니다</span></div>'
+      + '<label class="gate-f"><span>닉네임 (앱에 보이는 이름)</span><input id="uNick" type="text" maxlength="12" autocomplete="nickname" placeholder="2~12자" value="' + esc(sg.nick) + '"></label>'
+      + '<label class="gate-f"><span>이메일 (비밀번호 재설정에 씁니다)</span><input id="uEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="name@example.com" value="' + esc(sg.email) + '"></label>'
+      + '<label class="gate-f"><span>휴대폰 번호 (본인 확인·중복 가입 방지)</span><input id="uPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="010-0000-0000" value="' + esc(sg.phone) + '"></label>'
+      + '<label class="gate-f"><span>아이디</span><input id="uId" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="영문·숫자 3~20자" value="' + esc(sg.id) + '"></label>'
       + '<label class="gate-f"><span>비밀번호 (8자 이상)</span><input id="uPw" type="password" autocomplete="new-password"></label>'
       + '<label class="gate-f"><span>비밀번호 확인</span><input id="uPw2" type="password" autocomplete="new-password"></label>'
+      + '<div class="gate-opt"><b>선택 항목</b><span>넣지 않아도 가입할 수 있습니다</span></div>'
+      + '<label class="gate-f"><span>연령대</span><select id="uAge">'
+      + '<option value=""' + (sg.age ? '' : ' selected') + '>선택 안 함</option>'
+      + ['10대', '20대', '30대', '40대', '50대', '60대 이상'].map(function (a) {
+          return '<option value="' + a + '"' + (sg.age === a ? ' selected' : '') + '>' + a + '</option>';
+        }).join('')
+      + '</select></label>'
+      + '<label class="gate-f"><span>성별</span><select id="uGen">'
+      + '<option value=""' + (sg.gen ? '' : ' selected') + '>선택 안 함</option>'
+      + ['여성', '남성'].map(function (a) {
+          return '<option value="' + a + '"' + (sg.gen === a ? ' selected' : '') + '>' + a + '</option>';
+        }).join('')
+      + '</select></label>'
+      + '<div class="gate-f"><span>관심 브랜드 (여러 개 골라도 됩니다)</span><div class="gate-chips">'
+      + SIGNUP_BRANDS.map(function (b) {
+          return '<button type="button" class="chip' + (sg.it.indexOf(b) >= 0 ? ' on' : '') + '" data-chip="' + esc(b) + '">' + esc(b) + '</button>';
+        }).join('')
+      + '</div></div>'
+      + '<label class="gate-f"><span>자주 가는 지역 (선택)</span><input id="uArea" type="text" maxlength="20" placeholder="예: 부천 옥길동" value="' + esc(sg.area) + '"></label>'
+      + '<div class="gate-agree">'
+      + '<label class="gate-chk"><input id="uAgree1" type="checkbox"' + (sg.c1 ? ' checked' : '') + '><span><b>[필수]</b> 개인정보 수집·이용 동의</span>'
+      + '<button type="button" class="gate-link" data-g="doc" data-doc="privacy">보기</button></label>'
+      + '<label class="gate-chk"><input id="uAgree2" type="checkbox"' + (sg.c2 ? ' checked' : '') + '><span><b>[선택]</b> 마케팅 정보 수신 동의</span>'
+      + '<button type="button" class="gate-link" data-g="doc" data-doc="marketing">보기</button></label>'
+      + '</div>'
       + '<div class="gate-msg" id="gMsg"></div>'
       + '<button class="gate-btn" id="gLogin" type="button">가입 신청</button>'
       + '<button class="gate-back" type="button" data-g="login">← 로그인으로</button>'
-      + '<div class="gate-note">휴대폰 번호는 <b>중복 가입을 막는 데만</b> 쓰고 다른 사람 화면에는 보이지 않습니다. '
-      + '관리자(동환 님)가 승인하면 앱이 열립니다.</div>');
+      + '<div class="gate-note">필수 항목은 아이디·비밀번호·이메일·닉네임·휴대폰 번호입니다. '
+      + '주민등록번호는 받지 않으며, 휴대폰 번호는 <b>중복 가입을 막는 데만</b> 쓰고 다른 사람 화면에 보이지 않습니다. '
+      + '탈퇴하면 바로 파기합니다(결제·문의 기록만 법정 기간 보관).</div>');
     document.body.setAttribute('data-gate-mode', 'signup');
+    var chips = document.querySelectorAll('#gateCard .chip');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].addEventListener('click', function (ev) {
+        ev.preventDefault();
+        var b = this.getAttribute('data-chip');
+        var at = sg.it.indexOf(b);
+        if (at >= 0) sg.it.splice(at, 1);
+        else if (sg.it.length >= 5) { msg('관심 브랜드는 최대 5개까지 고를 수 있습니다.'); return; }
+        else sg.it.push(b);
+        this.classList.toggle('on');
+      });
+    }
+  }
+
+  /* 동의서·처리방침 시트 — 실제 사업자 정보는 ○○ (동환 님이 채울 자리) */
+  var DOCS = {
+    privacy: {
+      title: '개인정보 수집·이용 동의',
+      sub: '필수 동의 항목 · 시행 2026-12-05',
+      html: '<table class="gate-tbl"><thead><tr><th>항목</th><th>목적</th><th>보유 기간</th></tr></thead><tbody>'
+        + '<tr><td>아이디, 비밀번호</td><td>회원 식별·로그인</td><td>탈퇴 시 즉시 파기</td></tr>'
+        + '<tr><td>이메일</td><td>비밀번호 재설정 안내</td><td>탈퇴 시 즉시 파기</td></tr>'
+        + '<tr><td>휴대폰 번호</td><td>본인 확인, 중복 가입 방지</td><td>탈퇴 시 즉시 파기</td></tr>'
+        + '<tr><td>닉네임</td><td>앱에서 보이는 이름</td><td>탈퇴 시 즉시 파기</td></tr>'
+        + '<tr><td>연령대·성별·관심 브랜드·자주 가는 지역 <b>(선택)</b></td><td>통계·관심사 기반 안내</td>'
+        + '<td>탈퇴 시 즉시 파기</td></tr>'
+        + '</tbody></table>'
+        + '<p>· 주민등록번호·여권번호·운전면허번호는 수집하지 않습니다.</p>'
+        + '<p>· 필수 항목 동의를 거부할 수 있으나, 그 경우 가입할 수 없습니다. 선택 항목·마케팅 동의는 거부해도 가입에 영향이 없습니다.</p>'
+        + '<p>· 결제·환불 기록과 소비자 불만·분쟁 처리 기록은 관계 법령(전자상거래법)에 따라 일정 기간 보관합니다(결제 기능은 현재 없습니다).</p>'
+        + '<p>· 위탁·보관: 계정·데이터 저장은 Google Apps Script, 화면 제공은 GitHub Pages를 씁니다.</p>'
+        + '<p class="gate-docfoot">사업자: ○○ · 대표: ○○ · 사업자등록번호: ○○ · 주소: ○○ · 개인정보 보호책임자: ○○ · 문의: ○○</p>'
+    },
+    marketing: {
+      title: '마케팅 정보 수신 동의 (선택)',
+      sub: '동의하지 않아도 가입·이용에 아무 영향이 없습니다',
+      html: '<table class="gate-tbl"><thead><tr><th>보내는 것</th><th>방법</th><th>보유</th></tr></thead><tbody>'
+        + '<tr><td>새 기능·이벤트·가격 소식</td><td>앱 알림, 가입할 때 적은 이메일</td><td>동의를 철회할 때까지</td></tr>'
+        + '</tbody></table>'
+        + '<p>· 동의는 언제든지 철회할 수 있습니다. 앱의 <b>내 계정</b>에서 해제하거나 관리자에게 알려 주세요.</p>'
+        + '<p>· 광고성 정보는 밤 9시부터 다음 날 오전 8시까지 보내지 않습니다(정보통신망법).</p>'
+        + '<p class="gate-docfoot">문의: ○○</p>'
+    }
+  };
+  function viewDoc(kind) {
+    var d = DOCS[kind] || DOCS.privacy;
+    body('<div class="gate-h"><b>' + esc(d.title) + '</b><span>' + esc(d.sub) + '</span></div>'
+      + '<div class="gate-doc">' + d.html + '</div>'
+      + '<button class="gate-btn" type="button" data-g="signup">확인 — 가입 화면으로</button>');
+    document.body.setAttribute('data-gate-mode', 'doc');
   }
   function viewPending() {
     body('<div class="gate-h"><b>가입 신청 완료</b><span>관리자가 승인하면 로그인할 수 있습니다.</span></div>'
@@ -269,13 +366,16 @@
   function doSetup() {
     var id = ($('sId') || {}).value || '';
     var name = ($('sName') || {}).value || '';
+    var email = ($('sEmail') || {}).value || '';
     var pw = ($('sPw') || {}).value || '';
     var pw2 = ($('sPw2') || {}).value || '';
     if (!id.trim()) { msg('아이디를 넣어 주세요.'); return; }
     if (pw.length < 8) { msg('비밀번호는 8자 이상으로 정해 주세요.'); return; }
     if (pw !== pw2) { msg('비밀번호 두 개가 서로 다릅니다.'); return; }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email.trim())) { msg('이메일 형식을 확인해 주세요.'); return; }
     msg(''); setBusy(true, '관리자로 시작하기');
-    rpc('authSetup', id.trim(), name.trim(), pw, deviceName()).then(function (r) {
+    rpc('authSetup', id.trim(), name.trim(), pw, deviceName(),
+        { email: email.trim(), nickname: name.trim(), ver: CONSENT_VER }).then(function (r) {
       if (!r || r.ok !== true) { setBusy(false, '관리자로 시작하기'); msg((r && r.error) || '설정하지 못했습니다.'); return; }
       saveTok(r.token, true);
       unlock(r.key).then(function () { done(r.user); }).catch(function (e) {
@@ -284,19 +384,30 @@
     }).catch(function (e) { setBusy(false, '관리자로 시작하기'); msg((e && e.message) || '서버에 연결하지 못했습니다.'); });
   }
   function doSignup() {
-    var name = ($('uName') || {}).value || '';
-    var phone = ($('uPhone') || {}).value || '';
-    var id = ($('uId') || {}).value || '';
+    snapSignup();
+    var nick = String(sg.nick || '').trim();
+    var email = String(sg.email || '').trim();
+    var phone = String(sg.phone || '').trim();
+    var id = String(sg.id || '').trim();
     var pw = ($('uPw') || {}).value || '';
     var pw2 = ($('uPw2') || {}).value || '';
-    if (!name.trim()) { msg('이름을 적어 주세요.'); return; }
-    if (!phone.trim()) { msg('휴대폰 번호를 적어 주세요.'); return; }
+    if (nick.length < 2 || nick.length > 12) { msg('닉네임을 2~12자로 정해 주세요.'); return; }
+    if (/[<>\[\]{}\\/|]/.test(nick) || /관리자|admin|운영자|커피값/i.test(nick)) { msg('닉네임에 쓸 수 없는 말이 들어 있습니다.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) { msg('이메일을 정확히 적어 주세요(비밀번호 재설정에 씁니다).'); return; }
+    if (!phone.replace(/[^0-9]/g, '')) { msg('휴대폰 번호를 적어 주세요.'); return; }
+    if (!/^[A-Za-z0-9_.@-]{3,20}$/.test(id)) { msg('아이디는 영문·숫자 3~20자로 정해 주세요.'); return; }
     if (pw.length < 8) { msg('비밀번호는 8자 이상으로 정해 주세요.'); return; }
     if (pw !== pw2) { msg('비밀번호 두 개가 서로 다릅니다.'); return; }
+    if (!$('uAgree1') || !$('uAgree1').checked) { msg('필수 동의(개인정보 수집·이용)에 체크해 주세요.'); return; }
     msg(''); setBusy(true, '가입 신청');
-    rpc('authSignup', { id: id.trim(), name: name.trim(), phone: phone.trim(), password: pw }).then(function (r) {
+    rpc('authSignup', {
+      id: id, nickname: nick, email: email, phone: phone, password: pw,
+      ageBand: sg.age || '', gender: sg.gen || '', interests: sg.it.slice(0), area: sg.area || '',
+      consent: { required: true, marketing: !!(sg.c2), ver: CONSENT_VER }
+    }).then(function (r) {
       setBusy(false, '가입 신청');
       if (!r || r.ok !== true) { msg((r && r.error) || '가입하지 못했습니다.'); return; }
+      sg = { nick: '', email: '', phone: '', id: '', age: '', gen: '', it: [], area: '', c1: false, c2: false };
       viewPending();
     }).catch(function (e) { setBusy(false, '가입 신청'); msg((e && e.message) || '서버에 연결하지 못했습니다.'); });
   }
@@ -327,6 +438,7 @@
     }
     var g = t && t.getAttribute && t.getAttribute('data-g');
     if (!g) return;
+    if (g === 'doc') { snapSignup(); viewDoc(t.getAttribute('data-doc')); return; }
     if (g === 'login') viewLogin();
     else if (g === 'signup') viewSignup();
     else if (g === 'findpw') viewFindPw();
@@ -344,6 +456,13 @@
     return rpc('authMe').then(function (r) {
       if (r && r.ok) { A.user = r.user; return r.user; }
       return null;
+    });
+  };
+  /** 내 정보 보완 — 이메일·닉네임·선택항목·동의 갱신(옛 계정도 여기서 채운다). */
+  A.profileUpdate = function (p) {
+    return rpc('authProfileUpdate', p).then(function (r) {
+      if (r && r.ok) { A.user = r.user; applyChrome(); }
+      return r;
     });
   };
 

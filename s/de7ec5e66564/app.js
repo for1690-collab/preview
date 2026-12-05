@@ -973,12 +973,27 @@ function openAdmin() {
 }
 
 function accountCardHtml(u) {
-  return `<div class="stf-card"><h3>내 계정</h3>
-    <div class="acct-line"><b>${esc(u.name || u.id)}</b><span>${esc(u.id)}</span>
+  const nick = u.nickname ? `<em style="font-style:normal;font-size:11.5px;color:#9B9285;font-weight:700">${esc(u.nickname)}</em>` : '';
+  const em = u.emailMask ? `이메일 ${esc(u.emailMask)}` : '이메일 없음 — 비밀번호 재설정 안내를 받을 수 없습니다';
+  let h = `<div class="stf-card"><h3>내 계정</h3>
+    <div class="acct-line"><b>${esc(u.name || u.id)}</b>${nick}<span>${esc(u.id)}</span>
       <span class="stf-tag">${u.role === 'admin' ? '관리자' : '직원'}</span>
       <button class="acct-out" id="acctLogout">로그아웃</button></div>
-    <div class="sub" style="margin:6px 0 0">${u.role === 'admin' ? '가입 신청은 모두 이 계정으로 모입니다. 승인·거절도 여기서 합니다.' : '가입 승인은 관리자(동환 님)만 합니다.'}</div>
-  </div>`;
+    <div class="sub" style="margin:6px 0 0">${em}<br>${u.marketing ? '마케팅 정보 수신에 동의함' : '마케팅 정보 수신에 동의하지 않음'}</div>
+    <div class="sub" style="margin:4px 0 0">${u.role === 'admin' ? '가입 신청은 모두 이 계정으로 모입니다. 승인·거절도 여기서 합니다.' : '가입 승인은 관리자(동환 님)만 합니다.'}</div>`;
+  if (u.profileNeeded) {
+    h += `<div style="margin-top:10px;padding-top:9px;border-top:1px dashed #F0E5DF">
+      <h3 style="font-size:12.5px;margin:0 0 3px">정보 보완</h3>
+      <div class="sub" style="margin:0 0 6px">가입할 때 받지 않았던 항목입니다. 이메일을 넣어 두면 비밀번호를 잊었을 때 관리자가 찾아 줄 수 있습니다.</div>
+      <div style="display:flex;gap:6px"><input id="acctNick" maxlength="12" placeholder="닉네임" value="${esc(u.nickname || '')}"
+        style="flex:1;height:34px;border:1.5px solid #EDE3DE;border-radius:10px;padding:0 9px;font-size:13px">
+      <input id="acctEmail" type="email" inputmode="email" placeholder="name@example.com" value="${esc(u.emailMask || '')}"
+        style="flex:1.4;height:34px;border:1.5px solid #EDE3DE;border-radius:10px;padding:0 9px;font-size:13px"></div>
+      <div class="stf-btns" style="margin-top:6px"><button class="stf-b small" id="acctSave">저장</button></div>
+      <div class="sub" id="acctMsg" style="margin-top:4px;color:#B03A50"></div></div>`;
+  }
+  h += `</div>`;
+  return h;
 }
 
 function bindAccount() {
@@ -986,6 +1001,22 @@ function bindAccount() {
   if (b) b.onclick = () => {
     if (!confirm('로그아웃할까요? 다음에는 아이디와 비밀번호로 다시 들어옵니다.')) return;
     if (window.CafeAuth) window.CafeAuth.logout();
+  };
+  const s = $('#acctSave');
+  if (s) s.onclick = () => {
+    const nick = ($('#acctNick') || {}).value || '';
+    const email = ($('#acctEmail') || {}).value || '';
+    const m = $('#acctMsg');
+    // 마스킹된 이메일(do***@gmail.com)이 그대로 남아 있으면 보내지 않는다
+    if (email.indexOf('***') >= 0) { if (m) m.textContent = '이메일을 새로 적어 주세요.'; return; }
+    s.disabled = true;
+    window.CafeAuth.profileUpdate({ nickname: nick, email, consent: { required: true, marketing: !!(cafeUser() || {}).marketing } })
+      .then((r) => {
+        s.disabled = false;
+        if (!r || !r.ok) { if (m) m.textContent = (r && r.error) || '저장하지 못했습니다.'; return; }
+        toast('저장했습니다.');
+        renderAdmin();
+      }).catch(() => { s.disabled = false; if (m) m.textContent = '서버에 연결하지 못했습니다.'; });
   };
 }
 
@@ -996,7 +1027,8 @@ function staffCardHtml() {
   if (!pend.length) h += `<div class="stf-empty">대기 중인 신청이 없습니다.</div>`;
   pend.forEach((u) => {
     h += `<div class="stf-row"><div class="who"><b>${esc(u.name)}</b><em>${esc(u.id)}</em>
-      <div class="meta">${esc(u.mask || '휴대폰 미기재')} · ${esc(String(u.gb || '').slice(0, 10))}</div></div>
+      <div class="meta">${esc(u.mask || '휴대폰 미기재')} · ${esc(String(u.gb || '').slice(0, 10))}</div>
+      <div class="meta">${esc(u.emailMask || '이메일 미기재')}${u.ageBand ? ' · ' + esc(u.ageBand) : ''}${u.marketing ? ' · 마케팅 동의' : ''}</div></div>
       <div class="stf-btns">
         <button class="stf-b" data-adm="approve" data-id="${esc(u.id)}">승인</button>
         <button class="stf-b danger" data-adm="reject" data-id="${esc(u.id)}">거절</button>
@@ -1009,7 +1041,8 @@ function staffCardHtml() {
   us.forEach((u) => {
     h += `<div class="stf-row"><div class="who"><b>${esc(u.name)}</b><em>${esc(u.id)}</em>`
       + (u.status !== 'active' ? `<span class="stf-tag off">${u.status === 'blocked' ? '사용 중지' : '승인 대기'}</span>` : '')
-      + `<div class="meta">${esc(u.mask || '')} · 최근 로그인 ${esc(String(u.last || '').slice(0, 16) || '없음')}</div></div>
+      + `<div class="meta">${esc(u.mask || '')} · 최근 로그인 ${esc(String(u.last || '').slice(0, 16) || '없음')}</div>
+      <div class="meta">${esc(u.emailMask || '이메일 미기재')}${u.ageBand ? ' · ' + esc(u.ageBand) : ''}${u.marketing ? ' · 마케팅 동의' : ''}</div></div>
       <button class="stf-b small" data-adm="reset" data-id="${esc(u.id)}">비밀번호 초기화</button></div>
       <div class="stf-btns" style="padding:0 0 4px 0">
         <button class="stf-b small" data-adm="status" data-id="${esc(u.id)}" data-v="${u.status === 'active' ? 'blocked' : 'active'}">${u.status === 'active' ? '사용 중지' : '사용 재개'}</button>
@@ -1027,6 +1060,12 @@ function staffCardHtml() {
         <button class="stf-b" data-adm="copy" data-pw="${esc(tp.pw)}">복사</button></div>
       <div class="sub" style="margin-top:6px">그 직원이 이 번호로 로그인하면 바로 본인 비밀번호로 바꾸는 화면이 뜹니다.</div></div>`;
   }
+  h += `<div style="margin-top:10px;padding-top:9px;border-top:1px dashed #F0E5DF">
+    <div class="sub" style="margin:0 0 5px">비밀번호를 잊은 사람이 이메일을 말하면 여기서 계정을 찾아 [비밀번호 초기화]를 해 줍니다.</div>
+    <div style="display:flex;gap:6px"><input id="admEmail" type="email" inputmode="email" placeholder="name@example.com"
+      style="flex:1;height:34px;border:1.5px solid #EDE3DE;border-radius:10px;padding:0 9px;font-size:13px">
+      <button class="stf-b" id="admFind">찾기</button></div>
+    <div class="sub" id="admFindMsg" style="margin-top:5px"></div></div>`;
   h += `<div class="stf-btns" style="margin-top:12px"><button class="stf-b" data-adm="reload">새로고침</button></div>`;
   return h;
 }
@@ -1046,6 +1085,18 @@ function bindStaffCard() {
   $$('#adminBody [data-adm]').forEach((b) => {
     b.onclick = () => adminAct(b.dataset.adm, b.dataset.id, b.dataset, b);
   });
+  const f = $('#admFind');
+  if (f) f.onclick = () => {
+    const em = ($('#admEmail') || {}).value || '';
+    const m = $('#admFindMsg');
+    if (!em.trim()) { if (m) m.textContent = '이메일을 적어 주세요.'; return; }
+    f.disabled = true;
+    window.CafeAuth.rpc('adminFindByEmail', em.trim()).then((r) => {
+      f.disabled = false;
+      if (!r || !r.ok) { if (m) m.textContent = (r && r.error) || '찾지 못했습니다.'; return; }
+      if (m) m.innerHTML = `계정 <b>${esc(r.id)}</b>(${esc(r.name)}${r.nickname ? ' · ' + esc(r.nickname) : ''}) — ${r.status === 'pending' ? '가입 승인 대기' : r.status === 'active' ? '사용 중' : '사용 중지'} · ${esc(r.mask || '휴대폰 미기재')}`;
+    }).catch(() => { f.disabled = false; if (m) m.textContent = '서버에 연결하지 못했습니다.'; });
+  };
 }
 
 function adminAct(name, id, data) {
