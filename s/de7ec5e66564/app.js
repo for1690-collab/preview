@@ -175,7 +175,8 @@ async function loadRegion(key, opts) {
     S.regionStores[key] = payloads.reduce((a, d) => a.concat(d.stores || []), []).map((s) => Object.assign({}, s, {
       region: key,
       lat: s.y != null ? s.y : null,
-      lng: s.x != null ? s.x : null
+      lng: s.x != null ? s.x : null,
+      c: s.c || 'e'      // v0.6: 지역 파일에서 확정 좌표('e')는 생략되어 있다
     }));
     S.timings['region_' + key] = Math.round(performance.now() - t0);
     if (!opts.silent) {
@@ -220,8 +221,10 @@ function prefetchNeighbors(key) {
     });
   };
   if (pfTimer) clearTimeout(pfTimer);
-  if ('requestIdleCallback' in window) pfTimer = requestIdleCallback(go, { timeout: 3000 });
-  else pfTimer = setTimeout(go, 2000);
+  // 첫 화면(목록·지도)이 그려진 뒤로 미룬다 — 이웃 지역 파일이 첫 화면 전송과 경쟁하지 않게.
+  const later = () => { pfTimer = setTimeout(go, 1600); };
+  if ('requestIdleCallback' in window) pfTimer = requestIdleCallback(later, { timeout: 4000 });
+  else later();
 }
 
 /* ── 목록 ── */
@@ -259,7 +262,44 @@ function visibleStores() {
   return list;
 }
 
+/* 브랜드 로고 (assets/brands/{키}-96·192.webp). 데이터에 logo가 없으면 빈 문자열 → 기존 색 점·이니셜로 폴백 */
+function brandLogo(b, size) {
+  return b && b.logo ? `${b.logo}-${size}.webp` : '';
+}
+function logoWH(b, h) {
+  const ar = b && b.logoAspect ? b.logoAspect : 1;
+  return `width="${Math.round(h * ar)}" height="${h}"`;
+}
+/* 로고 파일을 못 받으면 색 점·이니셜·브랜드 사진으로 조용히 폴백 */
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG' || !img.classList.contains('blogo') || img.dataset.fbDone) return;
+  img.dataset.fbDone = '1';
+  const b = S.brands[img.dataset.b] || {};
+  const kind = img.dataset.fb;
+  if (kind === 'photo') {
+    img.parentNode.innerHTML = `<img class="sthumb" src="assets/stores/brand-${esc(img.dataset.b)}-160.webp?v=3" width="56" height="56" alt="" loading="lazy" decoding="async">`;
+  } else if (kind === 'photo640') {
+    img.className = '';
+    img.src = `assets/stores/brand-${esc(img.dataset.b)}-640.webp?v=3`;
+    img.alt = '';
+  } else if (kind === 'dot') {
+    const i = document.createElement('i');
+    i.className = 'b';
+    i.style.background = b.color || '#999';
+    img.replaceWith(i);
+  } else {
+    const p = img.parentNode;
+    p.textContent = (b.initial || '?').slice(0, 1);
+    if (b.color) { p.style.background = b.color; p.style.color = b.ink || '#fff'; }
+  }
+}, true);
 function storeThumb(s) {
+  const b = S.brands[s.b] || {};
+  const lg = s.p ? '' : brandLogo(b, 96);
+  if (lg) {
+    return `<span class="sthumb sthumb-logo"><img class="blogo" data-fb="photo" data-b="${esc(s.b)}" src="${lg}" ${logoWH(b, 40)} alt="" loading="lazy" decoding="async"></span>`;
+  }
   const base = s.p ? `assets/stores/${encodeURIComponent(s.id)}` : `assets/stores/brand-${s.b}`;
   return `<img class="sthumb" src="${base}-160.webp?v=3" srcset="${base}-160.webp?v=3 160w, ${base}-320.webp?v=3 320w" sizes="56px" width="56" height="56" alt="" loading="lazy" decoding="async">`;
 }
@@ -288,10 +328,13 @@ function globalMatches(q) {
   const toks = queryTokens(q);
   if (!toks.length) return [];
   const out = [];
+  const bcodes = Array.isArray(S.searchData.brands) ? S.searchData.brands : null;
   for (const row of S.searchData.rows) {
     const i = row.indexOf('|');
     const j = row.indexOf('|', i + 1);
-    const b = row.slice(0, i), n = row.slice(i + 1, j), ri = +row.slice(j + 1);
+    let b = row.slice(0, i);
+    if (bcodes) b = bcodes[parseInt(b, 16)] || b;   // v0.6: 한 글자 브랜드 코드
+    const n = row.slice(i + 1, j), ri = +row.slice(j + 1);
     const bn = (S.brands[b] || {}).name || '';
     const hay = (bn + ' ' + n + ' ' + bn.replace(/\s/g, '')).toLowerCase();
     if (toks.every((t) => hay.indexOf(t) >= 0)) {
@@ -319,8 +362,11 @@ function renderGlobalResults(q) {
     <div class="gslist">${hits.map((h) => {
     const b = S.brands[h.b] || { name: h.b, color: '#999', ink: '#fff', initial: '?' };
     const r = S.regions[h.ri] || { key: '', sido: '', name: '' };
+    const lg = brandLogo(b, 96);
     return `<button class="gsrow" data-b="${esc(h.b)}" data-n="${esc(h.n)}" data-rk="${esc(r.key)}">
-        <span class="gio" style="background:${b.color};color:${b.ink || '#fff'}">${esc((b.initial || '?').slice(0, 1))}</span>
+        ${lg
+      ? `<span class="gio gio-logo"><img class="blogo" data-fb="initial" data-b="${esc(h.b)}" src="${lg}" ${logoWH(b, 18)} alt="" loading="lazy" decoding="async"></span>`
+      : `<span class="gio" style="background:${b.color};color:${b.ink || '#fff'}">${esc((b.initial || '?').slice(0, 1))}</span>`}
         <span class="gname"><b>${esc(h.n)}</b><span>${esc(b.name)} · ${esc(r.sido)} ${esc(r.name)}</span></span>
         <span class="go">›</span></button>`;
   }).join('')}</div>`;
@@ -516,7 +562,11 @@ function renderDetail(s) {
   }).join('');
 
   const idq = encodeURIComponent(s.id);
+  const galleryLogo = !s.p ? brandLogo(b, 192) : '';
   const gallery = [1, 2, 3].map((n) => {
+    if (n === 1 && galleryLogo) {
+      return `<figure class="gslide glogo"><img class="blogo" data-fb="photo640" data-b="${esc(s.b)}" src="${galleryLogo}" width="192" height="192" alt="${esc(b.name)} 로고" loading="eager" decoding="async"></figure>`;
+    }
     const f = !s.p ? `assets/stores/brand-${s.b}-640.webp?v=3`
       : (n === 1 ? `assets/stores/${idq}-640.webp?v=3` : `assets/stores/${idq}-640-${n}.webp?v=3`);
     return `<figure class="gslide"><img src="${f}" width="640" height="420" alt="${esc(s.n)} 매장 사진" loading="${n === 1 ? 'eager' : 'lazy'}" decoding="async"></figure>`;
@@ -527,7 +577,12 @@ function renderDetail(s) {
   $('#detailBody').innerHTML = `
     <div class="gallery"><div class="gtrack">${gallery}</div><div class="gdots"><i></i><i></i><i></i></div></div>
     <div class="dhero">
-      <div class="slogo" style="background:${b.color};color:${b.ink || '#fff'}">${esc(b.initial || '?')}</div>
+      ${(() => {
+      const lg = brandLogo(b, 96);
+      return lg
+        ? `<div class="slogo slogo-logo"><img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${lg}" ${logoWH(b, 30)} alt="" decoding="async"></div>`
+        : `<div class="slogo" style="background:${b.color};color:${b.ink || '#fff'}">${esc(b.initial || '?')}</div>`;
+    })()}
       <div><h1>${esc(s.n)}</h1><div class="bname">${esc(b.name)}${b.fullName ? ' · ' + esc(b.fullName) : ''}</div></div>
     </div>
     <div class="metarows">
@@ -706,7 +761,9 @@ function renderAdmin() {
   const list = visibleStores().slice(0, 30);
   body.innerHTML = `<div class="warnbox">고친 값은 이 기기에만 저장됩니다(목업).</div>
     <div class="adminsec"><h3>매장 고르기</h3>${list.map((s) => `<button class="storepick" data-id="${esc(s.id)}">
-      <span class="sl" style="background:${(S.brands[s.b] || {}).color || '#999'};color:#fff">${esc(((S.brands[s.b] || {}).initial || '?').slice(0, 1))}</span>
+      ${brandLogo(S.brands[s.b], 96)
+      ? `<span class="sl sl-logo"><img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${brandLogo(S.brands[s.b], 96)}" ${logoWH(S.brands[s.b], 16)} alt="" loading="lazy" decoding="async"></span>`
+      : `<span class="sl" style="background:${(S.brands[s.b] || {}).color || '#999'};color:#fff">${esc(((S.brands[s.b] || {}).initial || '?').slice(0, 1))}</span>`}
       <span class="nm"><b>${esc(s.n)}</b><span>${esc((S.brands[s.b] || {}).name || '')}</span></span><span class="ch">수정›</span></button>`).join('')}</div>`;
   $$('.storepick').forEach((b) => { b.onclick = () => openEditor(b.dataset.id); });
 }
@@ -758,7 +815,11 @@ function buildChips() {
   const wrap = $('#brandChips');
   wrap.innerHTML = S.brandList.map((b) => {
     const soon = (b.collected || 0) === 0;
-    return `<button class="chip${soon ? ' soon' : ''}" data-brand="${b.key}" title="${esc(b.name)}${soon ? ' · 매장 목록 준비 중' : (b.nationalStores ? ' · 전국 ' + b.nationalStores.toLocaleString('ko-KR') + '곳' : '')}"><i class="b" style="background:${b.color}"></i>${esc(b.name)}${soon ? '<span class="soonbadge">준비중</span>' : '<span class="n"></span>'}</button>`;
+    const lg = brandLogo(b, 96);
+    const mark = lg
+      ? `<span class="blw"><img class="bl blogo" data-fb="dot" data-b="${esc(b.key)}" src="${lg}" ${logoWH(b, 16)} alt="" loading="lazy" decoding="async"></span>`
+      : `<i class="b" style="background:${b.color}"></i>`;
+    return `<button class="chip${soon ? ' soon' : ''}" data-brand="${b.key}" title="${esc(b.name)}${soon ? ' · 매장 목록 준비 중' : (b.nationalStores ? ' · 전국 ' + b.nationalStores.toLocaleString('ko-KR') + '곳' : '')}">${mark}${esc(b.name)}${soon ? '<span class="soonbadge">준비중</span>' : '<span class="n"></span>'}</button>`;
   }).join('');
   wrap.insertAdjacentHTML('afterbegin', '<button class="chip on" data-brand="all">전체<span class="n"></span></button>');
   wrap.addEventListener('click', (e) => {
@@ -814,10 +875,10 @@ function bindUI() {
 /* ── 위치 ── */
 async function locate(asked) {
   if (!navigator.geolocation) { geoFallback(); return; }
-  await ensureGeoIndex();
   $('#locPill').classList.add('warn');
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
+    async (pos) => {
+      await ensureGeoIndex();      // 동 단위 좌표(geo.json 57KB)는 위치를 받은 뒤에만 받는다
       const lat = pos.coords.latitude, lng = pos.coords.longitude;
       S.center = { lat, lng };
       S.myPos = { lat, lng };
@@ -876,8 +937,10 @@ async function boot() {
   S.regionLabel = '경기 부천시';
   S.stats = idx.stats;
 
-  buildChips(); initMap(); bindUI();
-  render();
+  buildChips(); bindUI();
+  render();               // 목록을 먼저 그려 첫 화면을 띄운다
+  initMap();              // 지도(Leaflet)는 목록 뒤에 초기화 — 첫 렌더를 막지 않는다
+  drawMarkers(visibleStores());
   locate(false);
   // 전국 검색 인덱스는 첫 화면이 끝난 뒤 유휴 시간에 미리 받아 둔다(검색 첫 입력을 빠르게)
   const warm = () => setTimeout(() => ensureSearchIndex(), 4000);
