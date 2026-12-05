@@ -249,7 +249,7 @@ function visibleStores() {
     }
     return true;
   }).map((s) => Object.assign({}, s, { dist: haversine(S.center, s) }));
-  if (S.radius) list = list.filter((s) => s.dist != null && s.dist <= S.radius + 30);
+  if (S.radius && !toks.length) list = list.filter((s) => s.dist != null && s.dist <= S.radius + 30);
   const far = (x) => (x == null ? Infinity : x);
   if (S.sort === 'price') {
     list.sort((a, b) => {
@@ -409,7 +409,7 @@ function renderList(list) {
   if (!list.length) {
     const bb = S.brand !== 'all' ? (S.brands[S.brand] || {}) : null;
     const hasGlobal = S.q && S.searchData && globalMatches(S.q.trim()).length > 0;
-    ul.innerHTML = `<li class="emptybox">${esc(S.regionLabel || '이 지역')}에 ${bb ? esc(bb.name) + ' ' : ''}매장이 없습니다.${
+    ul.innerHTML = `<li class="emptybox">${S.q ? `검색어 “${esc(S.q.trim())}”에 맞는 ${bb ? esc(bb.name) + ' ' : ''}매장이 ${esc(S.regionLabel || '이 지역')}에 없습니다.` : `${esc(S.regionLabel || '이 지역')}에 ${bb ? esc(bb.name) + ' ' : ''}매장이 없습니다.`}${
       hasGlobal ? '<br>위 전국 검색 결과에서 매장을 눌러 보세요.'
         : (S.q ? '<br>검색어를 지우거나 지역을 바꿔 보세요.' : '<br>지역을 골라 보세요.')}</li>`;
     return;
