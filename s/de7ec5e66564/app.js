@@ -1245,7 +1245,7 @@ function renderDetail(s) {
       ${isAdminUser() ? '<button class="btn primary" id="detailEdit">가격 수정 (관리자)</button>' : ''}
       <button class="btn ghost" id="detailGoRegion">이 지역 지도 열기</button>
     </div>`;
-  if ($('#detailEdit')) $('#detailEdit').onclick = () => { S.adminStoreId = s.id; openAdmin(); };
+  if ($('#detailEdit')) $('#detailEdit').onclick = () => { openAdmin(); S.adminStoreId = s.id; renderEditor(s.id); };
   $('#detailGoRegion').onclick = () => {
     $('#detailPage').classList.remove('open');
     $('#detailPage').setAttribute('aria-hidden', 'true');
