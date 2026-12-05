@@ -825,12 +825,71 @@ function addDetailLayers() {
   } catch (e) {}
 }
 
+
+/* 사용자 입장의 첫 질문은 "여기가 어디냐" — 동 이름을 우리 데이터로 직접 띄운다.
+   (타일의 place 레이어는 한국 동 이름이 거의 비어 있다) */
+function dongGeoJson() {
+  const arr = allStores();
+  const g = new Map();
+  arr.forEach((s) => {
+    if (s.x == null || s.y == null || !s.a) return;
+    const m = s.a.match(/([가-힣]{1,6}(?:동|읍|면))(\d+가)?/);
+    if (!m) return;
+    const key = m[1] + (m[2] || '');
+    let v = g.get(key);
+    if (!v) { v = { n: 0, x: 0, y: 0 }; g.set(key, v); }
+    v.n += 1; v.x += s.x; v.y += s.y;
+  });
+  const feats = [];
+  g.forEach((v, key) => {
+    if (v.n < 3) return;
+    feats.push({ type: 'Feature', properties: { name: key },
+      geometry: { type: 'Point', coordinates: [v.x / v.n, v.y / v.n] } });
+  });
+  return { type: 'FeatureCollection', features: feats };
+}
+function addDongNames() {
+  try {
+    const m = S.map; if (!m) return;
+    const data = dongGeoJson();
+    if (m.getSource('dongnames')) {
+      m.getSource('dongnames').setData(data);
+    } else {
+      m.addSource('dongnames', { type: 'geojson', data });
+      m.addLayer({
+        id: 'dongname', type: 'symbol', source: 'dongnames', minzoom: 11, maxzoom: 17.6,
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 12, 12, 15, 15.5, 17, 17],
+          'text-letter-spacing': 0.06, 'text-allow-overlap': false, 'text-padding': 8
+        },
+        paint: { 'text-color': MAPS.dark ? '#B9C3CF' : '#5A5147',
+                 'text-halo-color': MAPS.dark ? 'rgba(18,22,28,.85)' : 'rgba(255,255,255,.92)',
+                 'text-halo-width': 2 }
+      }, firstSymbolId());
+    }
+    /* 큰길 이름은 사용자가 먼저 찾는 표지 — 타일 기본값보다 크고 진하게 */
+    (m.getStyle().layers || []).forEach((l) => {
+      if (l['source-layer'] === 'transportation_name' && l.type === 'symbol') {
+        try {
+          m.setLayoutProperty(l.id, 'text-size',
+            ['interpolate', ['linear'], ['zoom'], 12, 10, 14, 11.5, 16, 13, 18, 14]);
+          m.setPaintProperty(l.id, 'text-color', MAPS.dark ? '#C7D0DA' : '#6A5F52');
+          m.setPaintProperty(l.id, 'text-halo-color', MAPS.dark ? 'rgba(18,22,28,.85)' : 'rgba(255,255,255,.95)');
+          m.setPaintProperty(l.id, 'text-halo-width', 1.8);
+        } catch (e) {}
+      }
+    });
+  } catch (e) {}
+}
+
 function decorateStyle() {
   if (!S.map || !MAPK.styleOk) return;
   koreanLabels();
   addDongLabels();
   enrichStyle();
   addDetailLayers();
+  addDongNames();
   try {
     const m = S.map;
     if (m.getLayer('bld3d')) m.removeLayer('bld3d');
