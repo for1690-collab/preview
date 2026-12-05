@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="auth.css?v=081">
+<link rel="stylesheet" href="auth.css?v=084">
 <style>
 :root{
   --ink:#171310; --sub:#6E6558; --faint:#9B9285; --line:#EAE2D6;
@@ -186,7 +186,8 @@ body.map-dark #mapCredits{background:rgba(18,20,26,.62);color:#C7CDD6}
 .pricetable .mn{font-weight:750;letter-spacing:-.2px}
 .pricetable .mn .est{font-size:10px;font-weight:800;color:#A8734A;margin-left:4px}
 .pricetable .pr{text-align:right;font-weight:900;letter-spacing:-.4px;white-space:nowrap;font-size:15px}
-.pricetable .pr .temp{font-size:10px;font-weight:800;color:var(--faint);margin-left:5px;letter-spacing:.2px}
+.pricetable .pr .temp{display:inline-block;min-width:24px;text-align:left;font-size:10px;font-weight:800;color:var(--faint);margin-right:5px;letter-spacing:.2px}
+.pricetable .pr{font-variant-numeric:tabular-nums}
 .pricetable .pr.changed{color:var(--accent)}
 .notice{font-size:11.5px;color:var(--faint);line-height:1.6;margin:10px 0 0;font-weight:650}
 .badgebar{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
@@ -238,6 +239,14 @@ body.map-dark #mapCredits{background:rgba(18,20,26,.62);color:#C7CDD6}
 .histitem .what{flex:1;min-width:0}
 .histitem .what b{font-weight:800}
 .histitem .what .ch{color:var(--accent);font-weight:900}
+.acc{background:#fff;border:1px solid var(--line);border-radius:16px;margin:10px 0;overflow:hidden}
+.acc>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:14px 16px;font-size:14px;font-weight:900;letter-spacing:-.3px;color:#33251C}
+.acc>summary::-webkit-details-marker{display:none}
+.acc>summary::after{content:"›";margin-left:auto;transform:rotate(90deg);transition:transform .18s;color:var(--faint);font-weight:900}
+.acc[open]>summary::after{transform:rotate(-90deg)}
+.acc>summary b{font-weight:900;color:var(--accent)}
+.acc>summary i{font-style:normal;font-weight:700;font-size:11.5px;color:var(--faint)}
+.acc>.accbody{padding:0 16px 14px;border-top:1px solid #F5EEE6}
 .adminsec{margin-top:18px}
 .adminsec h3{font-size:12px;font-weight:900;color:var(--faint);letter-spacing:.4px;margin:0 0 8px}
 .rowbtns{display:flex;gap:8px;margin-top:10px}
@@ -530,8 +539,8 @@ try{
 
 <div id="toast"></div>
 
-<script src="secure-data.js?v=081" defer></script>
-<script src="auth.js?v=081" defer></script>
-<script src="app.js?v=081" defer></script>
+<script src="secure-data.js?v=084" defer></script>
+<script src="auth.js?v=084" defer></script>
+<script src="app.js?v=084" defer></script>
 </body>
 </html>

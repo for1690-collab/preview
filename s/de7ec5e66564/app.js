@@ -1113,12 +1113,14 @@ function renderDetail(s) {
 
   const rows = menu.map((m) => {
     let cell;
+    const T = (t) => `<span class="temp">${t}</span>`;
     if (m.hot != null && m.ice != null && m.hot === m.ice) cell = won(m.ice);
-    else if (m.hot != null && m.ice != null) cell = `${won(m.hot)}<span class="temp">HOT</span><br>${won(m.ice)}<span class="temp">ICE</span>`;
-    else if (m.ice != null) cell = `${won(m.ice)}<span class="temp">ICE</span>`;
-    else cell = `${won(m.hot)}<span class="temp">HOT</span>`;
+    else if (m.hot != null && m.ice != null) cell = `${T('HOT')}${won(m.hot)}<br>${T('ICE')}${won(m.ice)}`;
+    else if (m.ice != null) cell = `${T('ICE')}${won(m.ice)}`;
+    else cell = `${T('HOT')}${won(m.hot)}`;
     const mi = `assets/menu/${encodeURIComponent(s.b + '-' + m.key)}.webp?v=4`;
-    return `<tr><td class="mimg"><img src="${mi}" width="44" height="44" alt="" loading="lazy" decoding="async"></td>
+    const ph = `assets/menu/${encodeURIComponent(s.b + '-' + m.key)}.webp`;
+    return `<tr><td class="mimg"><img src="${mi}" width="44" height="44" alt="" loading="lazy" decoding="async" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='assets/menu/_ph-${esc(s.b)}.webp';}"></td>
       <td class="mn">${esc(m.label)}</td><td class="pr${m.changed ? ' changed' : ''}">${cell}</td></tr>`;
   }).join('');
 
@@ -1317,7 +1319,7 @@ function accountCardHtml(u) {
   const em = u.emailMask ? `이메일 ${esc(u.emailMask)}` : '이메일 없음 — 비밀번호 재설정 안내를 받을 수 없습니다';
   let h = `<div class="stf-card"><h3>내 계정</h3>
     <div class="acct-line"><b>${esc(u.name || u.id)}</b>${nick}<span>${esc(u.id)}</span>
-      <span class="stf-tag">${u.role === 'admin' ? '관리자' : '직원'}</span>
+      <span class="stf-tag">${u.role === 'admin' ? '관리자' : '회원'}</span>
       <button class="acct-out" id="acctLogout">로그아웃</button></div>
     <div class="sub" style="margin:6px 0 0">${em}<br>${u.marketing ? '마케팅 정보 수신에 동의함' : '마케팅 정보 수신에 동의하지 않음'}</div>
     <div class="sub" style="margin:4px 0 0">${u.role === 'admin' ? '가입 신청은 모두 이 계정으로 모입니다. 승인·거절도 여기서 합니다.' : '가입 승인은 관리자(동환 님)만 합니다.'}</div>`;
@@ -1361,54 +1363,61 @@ function bindAccount() {
   };
 }
 
-function staffCardHtml() {
-  if (!S.adm) return `<div class="stf-card"><h3>직원 관리</h3><div class="stf-empty">불러오는 중…</div></div>`;
-  const d = S.adm, pend = d.pending || [], us = d.users || [];
-  let h = `<div class="stf-card"><h3>가입 승인 대기 ${pend.length}명</h3>`;
+function pendingCardHtml() {
+  if (!S.adm) return `<details class="acc" open><summary>가입 승인 대기 <i>불러오는 중…</i></summary><div class="accbody"><div class="stf-empty">불러오는 중…</div></div></details>`;
+  const pend = S.adm.pending || [];
+  let h = `<details class="acc"${pend.length ? ' open' : ''}><summary>가입 승인 대기 <b>${pend.length}명</b></summary><div class="accbody">`;
   if (!pend.length) h += `<div class="stf-empty">대기 중인 신청이 없습니다.</div>`;
   pend.forEach((u) => {
     h += `<div class="stf-row"><div class="who"><b>${esc(u.name)}</b><em>${esc(u.id)}</em>
-      <div class="meta">${esc(u.mask || '휴대폰 미기재')} · ${esc(String(u.gb || '').slice(0, 10))}</div>
+      <div class="meta">${esc(u.mask || '휴대폰 미기재')} · 신청 ${esc(String(u.gb || '').slice(0, 10) || '미상')}</div>
       <div class="meta">${esc(u.emailMask || '이메일 미기재')}${u.ageBand ? ' · ' + esc(u.ageBand) : ''}${u.marketing ? ' · 마케팅 동의' : ''}</div></div>
       <div class="stf-btns">
         <button class="stf-b" data-adm="approve" data-id="${esc(u.id)}">승인</button>
         <button class="stf-b danger" data-adm="reject" data-id="${esc(u.id)}">거절</button>
       </div></div>`;
   });
-  h += `</div>`;
+  return h + `</div></details>`;
+}
 
-  h += `<div class="stf-card"><h3>직원 ${us.length}명</h3>`;
-  if (!us.length) h += `<div class="stf-empty">아직 승인된 직원이 없습니다.</div>`;
-  us.forEach((u) => {
-    h += `<div class="stf-row"><div class="who"><b>${esc(u.name)}</b><em>${esc(u.id)}</em>`
-      + (u.status !== 'active' ? `<span class="stf-tag off">${u.status === 'blocked' ? '사용 중지' : '승인 대기'}</span>` : '')
-      + `<div class="meta">${esc(u.mask || '')} · 최근 로그인 ${esc(String(u.last || '').slice(0, 16) || '없음')}</div>
-      <div class="meta">${esc(u.emailMask || '이메일 미기재')}${u.ageBand ? ' · ' + esc(u.ageBand) : ''}${u.marketing ? ' · 마케팅 동의' : ''}</div></div>
-      <button class="stf-b small" data-adm="reset" data-id="${esc(u.id)}">비밀번호 초기화</button></div>
-      <div class="stf-btns" style="padding:0 0 4px 0">
-        <button class="stf-b small" data-adm="status" data-id="${esc(u.id)}" data-v="${u.status === 'active' ? 'blocked' : 'active'}">${u.status === 'active' ? '사용 중지' : '사용 재개'}</button>
-        <button class="stf-b small danger" data-adm="del" data-id="${esc(u.id)}">삭제</button>
-      </div>`;
-  });
-  h += `</div>`;
-
+function membersCardHtml() {
+  const us = (S.adm && S.adm.users) || [];
+  let h = `<details class="acc"><summary>가입자 관리 <b>${us.length}명</b></summary><div class="accbody">`;
+  if (!us.length) h += `<div class="stf-empty">아직 가입한 회원이 없습니다.</div>`;
+  else {
+    h += `<div style="display:flex;gap:6px;margin:2px 0 10px"><input id="mbrQ" type="search" placeholder="이름·아이디로 찾기"
+      style="flex:1;height:34px;border:1.5px solid #EDE3DE;border-radius:10px;padding:0 9px;font-size:13px">
+      <button class="stf-b" id="mbrReload">새로고침</button></div><div id="mbrList">`;
+    us.forEach((u) => {
+      h += `<div class="stf-row" data-q="${esc(((u.name || '') + ' ' + (u.id || '') + ' ' + (u.nickname || '')).toLowerCase())}">
+        <div class="who"><b>${esc(u.name)}</b><em>${esc(u.id)}</em>`
+        + (u.status !== 'active' ? `<span class="stf-tag off">${u.status === 'blocked' ? '사용 중지' : '승인 대기'}</span>` : `<span class="stf-tag">사용 중</span>`)
+        + `<div class="meta">${esc(u.mask || '휴대폰 미기재')}${u.nickname ? ' · ' + esc(u.nickname) : ''}${u.ageBand ? ' · ' + esc(u.ageBand) : ''}</div>
+        <div class="meta">${esc(u.emailMask || '이메일 미기재')}${u.marketing ? ' · 마케팅 동의' : ''}</div>
+        <div class="meta">가입 ${esc(String(u.gb || '').slice(0, 10) || '미상')} · 최근 로그인 ${esc(String(u.last || '').slice(0, 16) || '없음')}</div></div>
+        <div class="stf-btns">
+          <button class="stf-b small" data-adm="reset" data-id="${esc(u.id)}">비밀번호 초기화</button>
+          <button class="stf-b small" data-adm="status" data-id="${esc(u.id)}" data-v="${u.status === 'active' ? 'blocked' : 'active'}">${u.status === 'active' ? '사용 중지' : '사용 재개'}</button>
+          <button class="stf-b small danger" data-adm="del" data-id="${esc(u.id)}">삭제</button>
+        </div></div>`;
+    });
+    h += `</div>`;
+  }
+  h += `<div style="margin-top:12px;padding-top:10px;border-top:1px dashed #F0E5DF">
+    <div class="sub" style="margin:0 0 5px">비밀번호를 잊은 회원의 이메일을 적으면 계정을 찾아 초기화할 수 있습니다.</div>
+    <div style="display:flex;gap:6px"><input id="admEmail" type="email" inputmode="email" placeholder="name@example.com"
+      style="flex:1;height:34px;border:1.5px solid #EDE3DE;border-radius:10px;padding:0 9px;font-size:13px">
+      <button class="stf-b" id="admFind">찾기</button></div>
+    <div class="sub" id="admFindMsg" style="margin-top:5px"></div></div>`;
   if (S.tempPass) {
     const tp = S.tempPass;
     h += `<div class="stf-temp"><div class="tx"><b>${esc(tp.name)}(${esc(tp.id)})</b> 임시 비밀번호입니다.<br>
       이 화면을 닫으면 다시 볼 수 없습니다. 본인에게 직접 전해 주세요.</div>
       <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
         <code style="flex:1">${esc(tp.pw)}</code>
-        <button class="stf-b" data-adm="copy" data-pw="${esc(tp.pw)}">복사</button></div>
-      <div class="sub" style="margin-top:6px">그 직원이 이 번호로 로그인하면 바로 본인 비밀번호로 바꾸는 화면이 뜹니다.</div></div>`;
+        <button class="stf-b" data-adm="copy" data-pw="${esc(tp.pw)}">복사</button></div></div>`;
   }
-  h += `<div style="margin-top:10px;padding-top:9px;border-top:1px dashed #F0E5DF">
-    <div class="sub" style="margin:0 0 5px">비밀번호를 잊은 사람이 이메일을 말하면 여기서 계정을 찾아 [비밀번호 초기화]를 해 줍니다.</div>
-    <div style="display:flex;gap:6px"><input id="admEmail" type="email" inputmode="email" placeholder="name@example.com"
-      style="flex:1;height:34px;border:1.5px solid #EDE3DE;border-radius:10px;padding:0 9px;font-size:13px">
-      <button class="stf-b" id="admFind">찾기</button></div>
-    <div class="sub" id="admFindMsg" style="margin-top:5px"></div></div>`;
-  h += `<div class="stf-btns" style="margin-top:12px"><button class="stf-b" data-adm="reload">새로고침</button></div>`;
-  return h;
+  return h + `</div></details>`;
 }
 
 function loadAdminUsers(force) {
@@ -1426,6 +1435,13 @@ function bindStaffCard() {
   $$('#adminBody [data-adm]').forEach((b) => {
     b.onclick = () => adminAct(b.dataset.adm, b.dataset.id, b.dataset, b);
   });
+  const q = $('#mbrQ');
+  if (q) q.oninput = () => {
+    const v = q.value.trim().toLowerCase();
+    $$('#mbrList .stf-row').forEach((r) => { r.style.display = (!v || (r.dataset.q || '').indexOf(v) >= 0) ? '' : 'none'; });
+  };
+  const rl = $('#mbrReload');
+  if (rl) rl.onclick = () => { S.adm = null; renderAdmin(); };
   const f = $('#admFind');
   if (f) f.onclick = () => {
     const em = ($('#admEmail') || {}).value || '';
@@ -1448,7 +1464,7 @@ function adminAct(name, id, data) {
     return;
   }
   if (name === 'approve') {
-    if (!confirm('이 직원의 가입을 승인할까요?\n승인하면 커피값 데이터를 볼 수 있습니다.')) return;
+    if (!confirm('이 회원의 가입을 승인할까요?\n승인하면 커피값 데이터를 볼 수 있습니다.')) return;
     R.rpc('adminApprove', id).then((r) => {
       if (!r || !r.ok) { toast((r && r.error) || '승인하지 못했습니다.'); return; }
       toast('승인했습니다.'); S.adm = null; loadAdminUsers(true);
@@ -1464,7 +1480,7 @@ function adminAct(name, id, data) {
     return;
   }
   if (name === 'reset') {
-    if (!confirm('이 직원의 비밀번호를 새 임시 비밀번호로 바꿀까요?\n(원래 비밀번호는 관리자도 볼 수 없습니다.)')) return;
+    if (!confirm('이 회원의 비밀번호를 새 임시 비밀번호로 바꿀까요?\n(원래 비밀번호는 관리자도 볼 수 없습니다.)')) return;
     R.rpc('adminResetPass', id).then((r) => {
       if (!r || !r.ok) { toast((r && r.error) || '초기화하지 못했습니다.'); return; }
       S.tempPass = { id: r.id, name: r.name, pw: r.tempPass };
@@ -1473,7 +1489,7 @@ function adminAct(name, id, data) {
     return;
   }
   if (name === 'status') {
-    if (!confirm(data.v === 'blocked' ? '이 직원의 사용을 중지할까요? 지금 쓰는 로그인도 끊깁니다.' : '이 직원의 사용을 다시 열까요?')) return;
+    if (!confirm(data.v === 'blocked' ? '이 회원의 사용을 중지할까요? 지금 쓰는 로그인도 끊깁니다.' : '이 회원의 사용을 다시 열까요?')) return;
     R.rpc('adminSetStatus', id, data.v).then((r) => {
       if (!r || !r.ok) { toast((r && r.error) || '바꾸지 못했습니다.'); return; }
       toast(data.v === 'blocked' ? '사용을 중지했습니다.' : '사용을 다시 열었습니다.'); S.adm = null; loadAdminUsers(true);
@@ -1481,7 +1497,7 @@ function adminAct(name, id, data) {
     return;
   }
   if (name === 'del') {
-    if (!confirm('이 직원 계정을 완전히 지울까요? 되돌릴 수 없습니다.')) return;
+    if (!confirm('이 회원 계정을 완전히 지울까요? 되돌릴 수 없습니다.')) return;
     R.rpc('adminDelete', id).then((r) => {
       if (!r || !r.ok) { toast((r && r.error) || '지우지 못했습니다.'); return; }
       toast('지웠습니다.'); S.adm = null; loadAdminUsers(true);
@@ -1500,22 +1516,22 @@ function renderAdmin() {
   if (!isAdminUser()) {
     title.textContent = '내 계정'; side.textContent = '';
     body.innerHTML = accountCardHtml(u)
-      + `<div class="warnbox" style="margin-top:12px">매장 가격 수정과 직원 승인은 관리자(동환 님)만 할 수 있습니다.</div>`;
+      + `<div class="warnbox" style="margin-top:12px">매장 가격 수정과 회원 승인은 관리자(동환 님)만 할 수 있습니다.</div>`;
     bindAccount();
     return;
   }
   if (S.adminStoreId) { renderEditor(S.adminStoreId); return; }
   title.textContent = '관리자 모드'; side.textContent = '동환 님';
   const list = visibleStores().slice(0, 30);
-  body.innerHTML = `<div class="adminsec"><h3>직원 관리</h3></div>` + staffCardHtml()
+  body.innerHTML = pendingCardHtml() + membersCardHtml()
     + accountCardHtml(u)
-    + `<div class="adminsec"><h3 style="margin-top:16px">매장 가격 수정</h3>
+    + `<details class="acc"><summary>매장 가격 수정 <i>매장을 골라 값을 고칩니다</i></summary><div class="accbody">
       <div class="warnbox">고친 값은 이 기기에만 저장됩니다(목업).</div>
       ${list.map((s) => `<button class="storepick" data-id="${esc(s.id)}">
       ${brandLogo(S.brands[s.b], 96)
       ? `<span class="sl sl-logo"><img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${brandLogo(S.brands[s.b], 96)}" ${logoWH(S.brands[s.b], 16)} alt="" loading="lazy" decoding="async"></span>`
       : `<span class="sl" style="background:${(S.brands[s.b] || {}).color || '#999'};color:#fff">${esc(((S.brands[s.b] || {}).initial || '?').slice(0, 1))}</span>`}
-      <span class="nm"><b>${esc(s.n)}</b><span>${esc((S.brands[s.b] || {}).name || '')}</span></span><span class="ch">수정›</span></button>`).join('')}</div>`;
+      <span class="nm"><b>${esc(s.n)}</b><span>${esc((S.brands[s.b] || {}).name || '')}</span></span><span class="ch">수정›</span></button>`).join('')}</div></details>`;
   bindStaffCard();
   bindAccount();
   $$('.storepick').forEach((b) => { b.onclick = () => openEditor(b.dataset.id); });
@@ -1537,10 +1553,10 @@ function renderEditor(id) {
   $('#adminSide').textContent = s.n;
   const menu = effectiveMenu(s);
   $('#adminBody').innerHTML = `<div class="adminsec"><h3>${esc(s.n)}</h3>
-    ${menu.map((m) => `<div class="editrow"><div class="lbl">${esc(m.label)}</div>
+    <div class="pricelist">${menu.map((m) => `<div class="editrow"><div class="lbl">${esc(m.label)}</div>
       <div class="pin"><span>HOT</span><input class="edin" data-k="${m.key}" data-t="hot" type="number" inputmode="numeric" value="${m.hot != null ? m.hot : ''}" placeholder="-"></div>
       <div class="pin"><span>ICE</span><input class="edin" data-k="${m.key}" data-t="ice" type="number" inputmode="numeric" value="${m.ice != null ? m.ice : ''}" placeholder="-"></div>
-    </div>`).join('')}
+    </div>`).join('')}</div>
     <button class="btn primary" id="savePrice" style="margin-top:12px">저장</button></div>`;
   $('#savePrice').onclick = () => {
     const ov = S.overrides[s.id] || {};
