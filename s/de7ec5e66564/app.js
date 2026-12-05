@@ -723,6 +723,12 @@ function enrichStyle() {
     let hasBld = false;
     (st.layers || []).forEach((l) => {
       const id = (l.id || '').toLowerCase(), sl = l['source-layer'] || '';
+      if ((sl === 'water' || sl === 'waterway') && l.type === 'fill') {
+        try { m.setPaintProperty(l.id, 'fill-color', MAPS.dark ? '#132A3C' : '#A8D3EC'); } catch (e) {}
+      }
+      if (sl === 'waterway' && l.type === 'line') {
+        try { m.setPaintProperty(l.id, 'line-color', MAPS.dark ? '#15384F' : '#9CCAE6'); } catch (e) {}
+      }
       if (sl === 'building' && l.type === 'fill') {
         hasBld = true;
         try {
@@ -731,6 +737,9 @@ function enrichStyle() {
         } catch (e) {}
       }
       if ((sl === 'park' || sl === 'landcover' || sl === 'landuse') && l.type === 'fill') {
+        if (/park|grass|wood|forest|garden|pitch/i.test(id)) {
+          try { m.setPaintProperty(l.id, 'fill-color', MAPS.dark ? '#1F3A2A' : '#CFE7C6'); } catch (e) {}
+        }
         try { m.setLayoutProperty(l.id, 'visibility', 'visible'); } catch (e) {}
         if (/park|grass|wood|forest/.test(id)) { try { m.setPaintProperty(l.id, 'fill-opacity', 0.85); } catch (e) {} }
       }
@@ -744,11 +753,80 @@ function enrichStyle() {
   } catch (e) {}
 }
 
+
+/* 지도가 허전해 보이지 않게: 주변 시설 라벨·건물 윤곽·땅 쓰임·지번을 더 그린다 */
+function mapSrc() {
+  const st = S.map.getStyle() || {};
+  const srcs = Object.keys(st.sources || {});
+  return srcs.indexOf('openmaptiles') >= 0 ? 'openmaptiles' : (srcs[0] || null);
+}
+function mapFont() {
+  const st = S.map.getStyle() || {};
+  const sym = (st.layers || []).find((l) => l.type === 'symbol' && l.layout && l.layout['text-font']);
+  return sym ? sym.layout['text-font'] : ['Noto Sans Regular'];
+}
+function addDetailLayers() {
+  try {
+    const m = S.map; if (!m) return;
+    const src = mapSrc(); if (!src) return;
+    const font = mapFont();
+    const has = (id) => !!m.getLayer(id);
+    const before = firstSymbolId();
+    if (!has('landuse-soft')) {
+      m.addLayer({
+        id: 'landuse-soft', type: 'fill', source: src, 'source-layer': 'landuse', minzoom: 12,
+        filter: ['match', ['get', 'class'], ['residential', 'neighbourhood', 'commercial', 'retail', 'industrial'], true, false],
+        paint: { 'fill-color': MAPS.dark ? '#232A33' : '#F7F2EA', 'fill-opacity': 0.55 }
+      }, before);
+    }
+    if (!has('bldoutline')) {
+      m.addLayer({
+        id: 'bldoutline', type: 'line', source: src, 'source-layer': 'building', minzoom: 13.5,
+        paint: { 'line-color': MAPS.dark ? '#3A4557' : '#DFD3C2', 'line-width': 0.6, 'line-opacity': 0.8 }
+      }, firstSymbolId());
+    }
+    if (!has('poilabels')) {
+      m.addLayer({
+        id: 'poilabels', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 13.5,
+        filter: ['all', ['has', 'name'],
+          ['match', ['get', 'class'],
+            ['cafe', 'restaurant', 'fast_food', 'bar', 'pub', 'convenience', 'supermarket', 'greengrocer',
+             'bakery', 'butcher', 'school', 'college', 'university', 'kindergarten', 'hospital', 'clinic',
+             'pharmacy', 'bank', 'post', 'library', 'townhall', 'park', 'parking', 'fuel', 'lodging',
+             'sports_centre', 'clothes', 'electronics', 'hardware', 'laundry', 'bus', 'railway', 'subway',
+             'attraction', 'museum', 'theatre', 'cinema', 'fitness_centre', 'beauty', 'hairdresser',
+             'car_repair', 'car', 'bicycle', 'florist', 'gift', 'stationery', 'mobile_phone', 'optician',
+             'veterinary', 'dentist', 'doctors', 'social_facility', 'place_of_worship', 'government',
+             'police', 'fire_station', 'marketplace', 'department_store', 'variety_store', 'books',
+             'shoes', 'sports', 'toys', 'travel_agency', 'estate_agent', 'insurance', 'office'], true, false]],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:ko'], ['get', 'name']],
+          'text-font': font,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9.5, 16, 11, 18, 12.5],
+          'text-max-width': 9, 'text-padding': 1.5, 'text-allow-overlap': false
+        },
+        paint: { 'text-color': MAPS.dark ? '#9EAAB8' : '#7A7064',
+                 'text-halo-color': MAPS.dark ? 'rgba(20,24,30,.9)' : 'rgba(255,255,255,.95)',
+                 'text-halo-width': 1.5 }
+      }, firstSymbolId());
+    }
+    if (!has('hnlabels') && m.getSource(src) && (m.getStyle().layers || []).some((l) => l['source-layer'] === 'housenumber')) {
+      m.addLayer({
+        id: 'hnlabels', type: 'symbol', source: src, 'source-layer': 'housenumber', minzoom: 17,
+        layout: { 'text-field': ['coalesce', ['get', 'housenumber'], ['get', 'addr:housenumber'], ['get', 'name']],
+                  'text-font': font, 'text-size': 9.5, 'text-padding': 2 },
+        paint: { 'text-color': '#A2988A', 'text-halo-color': 'rgba(255,255,255,.9)', 'text-halo-width': 1.2 }
+      }, firstSymbolId());
+    }
+  } catch (e) {}
+}
+
 function decorateStyle() {
   if (!S.map || !MAPK.styleOk) return;
   koreanLabels();
   addDongLabels();
   enrichStyle();
+  addDetailLayers();
   try {
     const m = S.map;
     if (m.getLayer('bld3d')) m.removeLayer('bld3d');
