@@ -1,10 +1,6 @@
 {
-  "v": 1,
+  "v": 2,
   "alg": "AES-GCM",
-  "kdf": {
-    "name": "PBKDF2",
-    "hash": "SHA-256",
-    "iterations": 310000
-  },
-  "salt": "nOKwwVOBrmhRB2VxsCUzuQ=="
+  "mode": "account",
+  "note": "복호화 열쇠는 계정 서버가 로그인한 승인 계정에게만 내려줍니다. 이 파일에는 열쇠가 없습니다."
 }

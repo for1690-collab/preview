@@ -33,7 +33,7 @@ const S = {
   searchData: null, searchLoading: false,
   menus: null, areas: null, geo: null,
   map: null, markers: {}, meMarker: null,
-  selectedId: null, adminUnlocked: false, adminStoreId: null,
+  selectedId: null, adminStoreId: null, adm: null, admLoading: false, tempPass: null,
   timings: { started: performance.now() }
 };
 
@@ -599,10 +599,10 @@ function renderDetail(s) {
     </div>
     ${others.length ? `<div class="panel"><h2>같은 브랜드 다른 매장<span class="hint">매장마다 가격이 다릅니다</span></h2><div class="samebrand">${sbRows}</div></div>` : ''}
     <div class="actions">
-      <button class="btn primary" id="detailEdit">가격 수정 (관리자)</button>
+      ${isAdminUser() ? '<button class="btn primary" id="detailEdit">가격 수정 (관리자)</button>' : ''}
       <button class="btn ghost" id="detailGoRegion">이 지역 지도 열기</button>
     </div>`;
-  $('#detailEdit').onclick = () => { S.adminStoreId = s.id; openAdmin(); };
+  if ($('#detailEdit')) $('#detailEdit').onclick = () => { S.adminStoreId = s.id; openAdmin(); };
   $('#detailGoRegion').onclick = () => {
     $('#detailPage').classList.remove('open');
     $('#detailPage').setAttribute('aria-hidden', 'true');
@@ -731,47 +731,179 @@ function bindRegionBody() {
 }
 
 /* ── 관리자 ── */
+function cafeUser() { return (window.CafeAuth && window.CafeAuth.user) || null; }
+function isAdminUser() { const u = cafeUser(); return !!u && u.role === 'admin'; }
+
 function openAdmin() {
   $('#adminPage').classList.add('open');
   $('#adminPage').setAttribute('aria-hidden', 'false');
+  S.adminStoreId = null;
   renderAdmin();
 }
+
+function accountCardHtml(u) {
+  return `<div class="stf-card"><h3>내 계정</h3>
+    <div class="acct-line"><b>${esc(u.name || u.id)}</b><span>${esc(u.id)}</span>
+      <span class="stf-tag">${u.role === 'admin' ? '관리자' : '직원'}</span>
+      <button class="acct-out" id="acctLogout">로그아웃</button></div>
+    <div class="sub" style="margin:6px 0 0">${u.role === 'admin' ? '가입 신청은 모두 이 계정으로 모입니다. 승인·거절도 여기서 합니다.' : '가입 승인은 관리자(동환 님)만 합니다.'}</div>
+  </div>`;
+}
+
+function bindAccount() {
+  const b = $('#acctLogout');
+  if (b) b.onclick = () => {
+    if (!confirm('로그아웃할까요? 다음에는 아이디와 비밀번호로 다시 들어옵니다.')) return;
+    if (window.CafeAuth) window.CafeAuth.logout();
+  };
+}
+
+function staffCardHtml() {
+  if (!S.adm) return `<div class="stf-card"><h3>직원 관리</h3><div class="stf-empty">불러오는 중…</div></div>`;
+  const d = S.adm, pend = d.pending || [], us = d.users || [];
+  let h = `<div class="stf-card"><h3>가입 승인 대기 ${pend.length}명</h3>`;
+  if (!pend.length) h += `<div class="stf-empty">대기 중인 신청이 없습니다.</div>`;
+  pend.forEach((u) => {
+    h += `<div class="stf-row"><div class="who"><b>${esc(u.name)}</b><em>${esc(u.id)}</em>
+      <div class="meta">${esc(u.mask || '휴대폰 미기재')} · ${esc(String(u.gb || '').slice(0, 10))}</div></div>
+      <div class="stf-btns">
+        <button class="stf-b" data-adm="approve" data-id="${esc(u.id)}">승인</button>
+        <button class="stf-b danger" data-adm="reject" data-id="${esc(u.id)}">거절</button>
+      </div></div>`;
+  });
+  h += `</div>`;
+
+  h += `<div class="stf-card"><h3>직원 ${us.length}명</h3>`;
+  if (!us.length) h += `<div class="stf-empty">아직 승인된 직원이 없습니다.</div>`;
+  us.forEach((u) => {
+    h += `<div class="stf-row"><div class="who"><b>${esc(u.name)}</b><em>${esc(u.id)}</em>`
+      + (u.status !== 'active' ? `<span class="stf-tag off">${u.status === 'blocked' ? '사용 중지' : '승인 대기'}</span>` : '')
+      + `<div class="meta">${esc(u.mask || '')} · 최근 로그인 ${esc(String(u.last || '').slice(0, 16) || '없음')}</div></div>
+      <button class="stf-b small" data-adm="reset" data-id="${esc(u.id)}">비밀번호 초기화</button></div>
+      <div class="stf-btns" style="padding:0 0 4px 0">
+        <button class="stf-b small" data-adm="status" data-id="${esc(u.id)}" data-v="${u.status === 'active' ? 'blocked' : 'active'}">${u.status === 'active' ? '사용 중지' : '사용 재개'}</button>
+        <button class="stf-b small danger" data-adm="del" data-id="${esc(u.id)}">삭제</button>
+      </div>`;
+  });
+  h += `</div>`;
+
+  if (S.tempPass) {
+    const tp = S.tempPass;
+    h += `<div class="stf-temp"><div class="tx"><b>${esc(tp.name)}(${esc(tp.id)})</b> 임시 비밀번호입니다.<br>
+      이 화면을 닫으면 다시 볼 수 없습니다. 본인에게 직접 전해 주세요.</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
+        <code style="flex:1">${esc(tp.pw)}</code>
+        <button class="stf-b" data-adm="copy" data-pw="${esc(tp.pw)}">복사</button></div>
+      <div class="sub" style="margin-top:6px">그 직원이 이 번호로 로그인하면 바로 본인 비밀번호로 바꾸는 화면이 뜹니다.</div></div>`;
+  }
+  h += `<div class="stf-btns" style="margin-top:12px"><button class="stf-b" data-adm="reload">새로고침</button></div>`;
+  return h;
+}
+
+function loadAdminUsers(force) {
+  if (!isAdminUser()) return;
+  if (S.adm && !force) return;
+  if (S.admLoading) return;
+  S.admLoading = true;
+  window.CafeAuth.rpc('adminUsers').then((r) => {
+    S.admLoading = false;
+    if (r && r.ok) { S.adm = r; if ($('#adminPage').classList.contains('open')) renderAdmin(); }
+  }).catch(() => { S.admLoading = false; });
+}
+
+function bindStaffCard() {
+  $$('#adminBody [data-adm]').forEach((b) => {
+    b.onclick = () => adminAct(b.dataset.adm, b.dataset.id, b.dataset, b);
+  });
+}
+
+function adminAct(name, id, data) {
+  const R = window.CafeAuth;
+  if (name === 'reload') { S.adm = null; loadAdminUsers(true); return; }
+  if (name === 'copy') {
+    try { navigator.clipboard.writeText(data.pw); toast('복사했습니다.'); } catch (e) { toast('복사하지 못했습니다.'); }
+    return;
+  }
+  if (name === 'approve') {
+    if (!confirm('이 직원의 가입을 승인할까요?\n승인하면 커피값 데이터를 볼 수 있습니다.')) return;
+    R.rpc('adminApprove', id).then((r) => {
+      if (!r || !r.ok) { toast((r && r.error) || '승인하지 못했습니다.'); return; }
+      toast('승인했습니다.'); S.adm = null; loadAdminUsers(true);
+    }).catch((e) => toast(e.message || '승인하지 못했습니다.'));
+    return;
+  }
+  if (name === 'reject') {
+    if (!confirm('이 가입 신청을 거절하고 지울까요?')) return;
+    R.rpc('adminReject', id).then((r) => {
+      if (!r || !r.ok) { toast((r && r.error) || '거절하지 못했습니다.'); return; }
+      toast('거절했습니다.'); S.adm = null; loadAdminUsers(true);
+    }).catch((e) => toast(e.message || '거절하지 못했습니다.'));
+    return;
+  }
+  if (name === 'reset') {
+    if (!confirm('이 직원의 비밀번호를 새 임시 비밀번호로 바꿀까요?\n(원래 비밀번호는 관리자도 볼 수 없습니다.)')) return;
+    R.rpc('adminResetPass', id).then((r) => {
+      if (!r || !r.ok) { toast((r && r.error) || '초기화하지 못했습니다.'); return; }
+      S.tempPass = { id: r.id, name: r.name, pw: r.tempPass };
+      S.adm = null; loadAdminUsers(true);
+    }).catch((e) => toast(e.message || '초기화하지 못했습니다.'));
+    return;
+  }
+  if (name === 'status') {
+    if (!confirm(data.v === 'blocked' ? '이 직원의 사용을 중지할까요? 지금 쓰는 로그인도 끊깁니다.' : '이 직원의 사용을 다시 열까요?')) return;
+    R.rpc('adminSetStatus', id, data.v).then((r) => {
+      if (!r || !r.ok) { toast((r && r.error) || '바꾸지 못했습니다.'); return; }
+      toast(data.v === 'blocked' ? '사용을 중지했습니다.' : '사용을 다시 열었습니다.'); S.adm = null; loadAdminUsers(true);
+    }).catch((e) => toast(e.message || '바꾸지 못했습니다.'));
+    return;
+  }
+  if (name === 'del') {
+    if (!confirm('이 직원 계정을 완전히 지울까요? 되돌릴 수 없습니다.')) return;
+    R.rpc('adminDelete', id).then((r) => {
+      if (!r || !r.ok) { toast((r && r.error) || '지우지 못했습니다.'); return; }
+      toast('지웠습니다.'); S.adm = null; loadAdminUsers(true);
+    }).catch((e) => toast(e.message || '지우지 못했습니다.'));
+  }
+}
+
 function renderAdmin() {
   const body = $('#adminBody'), side = $('#adminSide'), title = $('#adminTitle');
-  if (!S.adminUnlocked) {
-    title.textContent = '관리자 모드'; side.textContent = '';
-    body.innerHTML = `<div class="admlock">
-      <h2>관리자 잠금</h2><p>매장 가격을 직접 고치는 화면입니다.<br>목업이라 서버 인증 없이 PIN만 확인합니다.</p>
-      <input id="pinInput" type="tel" inputmode="numeric" maxlength="8" placeholder="PIN">
-      <div id="pinErr"></div>
-      <button class="btn primary" id="pinGo">들어가기</button>
-      <p class="admnote">기본 PIN은 <b>1234</b>입니다.</p></div>`;
-    const go = () => {
-      if (($('#pinInput').value || '').trim() === S.pin) {
-        S.adminUnlocked = true; renderAdmin();
-        if (S.adminStoreId) openEditor(S.adminStoreId);
-      } else { $('#pinErr').textContent = 'PIN이 맞지 않습니다.'; $('#pinInput').value = ''; }
-    };
-    $('#pinGo').onclick = go;
-    $('#pinInput').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  const u = cafeUser();
+  if (!u) {
+    title.textContent = '내 계정'; side.textContent = '';
+    body.innerHTML = `<div class="admlock"><h2>로그인이 필요합니다</h2><p>화면을 새로 열어 주세요.</p></div>`;
+    return;
+  }
+  if (!isAdminUser()) {
+    title.textContent = '내 계정'; side.textContent = '';
+    body.innerHTML = accountCardHtml(u)
+      + `<div class="warnbox" style="margin-top:12px">매장 가격 수정과 직원 승인은 관리자(동환 님)만 할 수 있습니다.</div>`;
+    bindAccount();
     return;
   }
   if (S.adminStoreId) { renderEditor(S.adminStoreId); return; }
-  title.textContent = '관리자 모드'; side.textContent = '잠금 해제됨';
+  title.textContent = '관리자 모드'; side.textContent = '동환 님';
   const list = visibleStores().slice(0, 30);
-  body.innerHTML = `<div class="warnbox">고친 값은 이 기기에만 저장됩니다(목업).</div>
-    <div class="adminsec"><h3>매장 고르기</h3>${list.map((s) => `<button class="storepick" data-id="${esc(s.id)}">
+  body.innerHTML = `<div class="adminsec"><h3>직원 관리</h3></div>` + staffCardHtml()
+    + accountCardHtml(u)
+    + `<div class="adminsec"><h3 style="margin-top:16px">매장 가격 수정</h3>
+      <div class="warnbox">고친 값은 이 기기에만 저장됩니다(목업).</div>
+      ${list.map((s) => `<button class="storepick" data-id="${esc(s.id)}">
       ${brandLogo(S.brands[s.b], 96)
       ? `<span class="sl sl-logo"><img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${brandLogo(S.brands[s.b], 96)}" ${logoWH(S.brands[s.b], 16)} alt="" loading="lazy" decoding="async"></span>`
       : `<span class="sl" style="background:${(S.brands[s.b] || {}).color || '#999'};color:#fff">${esc(((S.brands[s.b] || {}).initial || '?').slice(0, 1))}</span>`}
       <span class="nm"><b>${esc(s.n)}</b><span>${esc((S.brands[s.b] || {}).name || '')}</span></span><span class="ch">수정›</span></button>`).join('')}</div>`;
+  bindStaffCard();
+  bindAccount();
   $$('.storepick').forEach((b) => { b.onclick = () => openEditor(b.dataset.id); });
+  loadAdminUsers(false);
 }
+
 function openEditor(id) {
   S.adminStoreId = id;
   $('#adminPage').classList.add('open');
   $('#adminPage').setAttribute('aria-hidden', 'false');
-  if (!S.adminUnlocked) { renderAdmin(); return; }
+  if (!isAdminUser()) { renderAdmin(); return; }
   renderEditor(id);
 }
 function renderEditor(id) {
@@ -949,4 +1081,11 @@ async function boot() {
   window.__cafeReady = true;
 }
 
-boot();
+function startBoot() {
+  if (window.CafeAuth && window.CafeAuth.readyPromise) {
+    window.CafeAuth.readyPromise.then(boot);
+  } else {
+    boot();
+  }
+}
+startBoot();

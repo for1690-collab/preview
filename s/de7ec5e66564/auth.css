@@ -1,0 +1,79 @@
+/* ================================================================================
+   커피값 — 로그인 · 직원 가입 · 관리자 승인 화면
+   옥길점 매장 앱(v4.13.x)의 잠금 화면 CSS를 그대로 옮겼다(색·간격·문구·순서 유지).
+   ================================================================================ */
+body.gated{overflow:hidden}
+#gate{position:fixed;inset:0;z-index:9000;display:none;background:
+  radial-gradient(120% 80% at 50% -10%, #FFE3E9 0%, #FFF6F2 46%, #FAFAFA 100%);
+  overflow-y:auto;-webkit-overflow-scrolling:touch}
+body.gated #gate{display:block}
+.gate-wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:calc(14px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));gap:10px}
+.gate-brand{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.gate-mark{width:44px;height:44px;border-radius:14px;background:#C4475C;color:#fff;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 8px 18px rgba(196,71,92,.26);margin-bottom:2px}
+.gate-mark svg{width:22px;height:22px}
+.gate-brand b{font-size:17px;letter-spacing:-.5px;color:#2B211D;font-weight:900;line-height:1.25}
+.gate-brand span{font-size:11px;color:#9A8A82;font-weight:700;letter-spacing:.2px}
+.gate-card{width:100%;max-width:380px;background:#fff;border-radius:18px;padding:16px 16px 14px;
+  box-shadow:0 14px 30px rgba(60,32,24,.10),0 2px 5px rgba(60,32,24,.05);border:1px solid rgba(60,32,24,.05)}
+.gate-h b{display:block;font-size:15.5px;font-weight:900;color:#2B211D;letter-spacing:-.3px}
+.gate-h span{display:block;margin-top:2px;font-size:11.5px;color:#9A8A82;line-height:1.45;word-break:keep-all}
+.gate-f{display:block;margin-top:9px}
+.gate-f>span{display:block;font-size:11.5px;font-weight:800;color:#8A7770;margin-bottom:4px;letter-spacing:-.1px}
+.gate-f input{width:100%;height:44px;border:1.5px solid #EDE3DE;border-radius:12px;background:#FDFBFA;padding:0 12px;
+  font-size:16px;color:#2B211D;font-weight:600;outline:none;-webkit-appearance:none}
+.gate-f input:focus{border-color:#C4475C;background:#fff;box-shadow:0 0 0 3px rgba(196,71,92,.10)}
+.gate-rem{display:flex;align-items:center;gap:7px;margin-top:9px;font-size:12px;color:#6B5B54;font-weight:700}
+.gate-rem input{width:17px;height:17px;accent-color:#C4475C}
+.gate-msg{min-height:15px;margin-top:5px;font-size:12px;color:#C4475C;font-weight:700;line-height:1.4;word-break:keep-all}
+.gate-msg.ok{color:#2E7D5B}
+.gate-btn{width:100%;height:46px;margin-top:8px;border:0;border-radius:12px;background:#C4475C;color:#fff;
+  font-size:15.5px;font-weight:900;letter-spacing:-.2px;box-shadow:0 6px 14px rgba(196,71,92,.22)}
+.gate-btn:active{transform:translateY(1px)}
+.gate-btn[disabled]{opacity:.55;box-shadow:none}
+.gate-btn.sub{background:#F4EDE9;color:#6B5B54;box-shadow:none}
+.gate-links{display:flex;justify-content:center;gap:16px;margin-top:7px}
+.gate-links button{border:0;background:none;padding:4px 2px;font-size:12px;font-weight:800;color:#A08A80;text-decoration:underline;text-underline-offset:3px}
+.gate-back{border:0;background:none;padding:4px 0;margin-top:6px;font-size:12px;font-weight:800;color:#A08A80}
+.gate-note{margin-top:8px;padding:9px 11px;border-radius:11px;background:#FBF4F0;color:#7A675F;font-size:11.5px;line-height:1.5;word-break:keep-all}
+.gate-note b{color:#C4475C}
+.gate-temp{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:11px;background:#FFF3F5;border:1px dashed #E8A9B6;margin-top:8px}
+.gate-temp code{flex:1;font-family:ui-monospace,Menlo,monospace;font-size:18px;letter-spacing:2px;font-weight:900;color:#B03A50}
+.gate-foot{font-size:10.5px;color:#B3A29A;font-weight:700;text-align:center;line-height:1.5;word-break:keep-all}
+.gate-load{display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 0 2px}
+.gate-spin{width:24px;height:24px;border-radius:50%;border:3px solid #F3DCE1;border-top-color:#C4475C;animation:gspin .9s linear infinite}
+@keyframes gspin{to{transform:rotate(360deg)}}
+@media (max-height:700px){
+  .gate-brand span,.gate-foot{display:none}
+  .gate-wrap{gap:8px;padding-top:calc(8px + env(safe-area-inset-top))}
+}
+
+/* ── 직원 관리(관리자 승인 화면) — 매장 앱 카드와 같은 결 ── */
+.stf-card{background:#fff;border-radius:16px;padding:13px 14px;box-shadow:0 1px 3px rgba(60,40,20,.08);margin-top:12px}
+.stf-card h3{font-size:13px;font-weight:900;color:#2B211D;margin:0 0 6px;letter-spacing:-.2px}
+.stf-card .sub{font-size:11.5px;color:#9B9285;font-weight:700;margin-bottom:8px}
+.stf-row{display:flex;align-items:flex-start;gap:8px;padding:10px 0;border-top:1px solid #F3EDE3}
+.stf-row:first-of-type{border-top:0}
+.stf-row .who{flex:1;min-width:0}
+.stf-row .who b{font-size:14px;font-weight:800;letter-spacing:-.2px}
+.stf-row .who em{font-style:normal;font-size:11.5px;color:#9B9285;font-weight:700;margin-left:4px}
+.stf-row .who .meta{font-size:11px;color:#A99C88;font-weight:650;margin-top:2px;line-height:1.5}
+.stf-btns{display:flex;gap:6px;flex:0 0 auto}
+.stf-b{height:34px;padding:0 10px;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1.5px #EAE2D6;
+  font-size:12.5px;font-weight:800;color:#5A3620}
+.stf-b.danger{color:#B03A50;box-shadow:inset 0 0 0 1.5px #F0D2D8}
+.stf-b.small{height:30px;padding:0 9px;font-size:11.5px}
+.stf-tag{display:inline-block;font-size:10px;font-weight:800;border-radius:4px;padding:1px 5px;background:#F1E9DC;color:#8A5A2B;margin-left:4px}
+.stf-tag.off{background:#F6E4E8;color:#B03A50}
+.stf-empty{font-size:12px;color:#B3A896;font-weight:700;padding:2px 0 6px}
+.stf-temp{margin-top:12px;padding:12px 13px;border-radius:13px;background:#FFF3F5;border:1px dashed #E8A9B6}
+.stf-temp .tx{font-size:11.5px;color:#7A3B48;line-height:1.6}
+.stf-temp code{font-family:ui-monospace,Menlo,monospace;font-size:19px;letter-spacing:2px;font-weight:900;color:#B03A50}
+#adminBtn .dotbadge{position:absolute;top:7px;right:7px;min-width:8px;height:8px;border-radius:50%;background:#E24E6B;
+  box-shadow:0 0 0 2px #fff}
+#adminBtn{position:relative}
+.acct-line{display:flex;align-items:center;gap:8px;font-size:12px;color:#8A7770;font-weight:700;margin-top:10px}
+.acct-line b{color:#2B211D;font-size:13px}
+.acct-out{margin-left:auto;height:32px;padding:0 11px;border-radius:9px;background:#fff;
+  box-shadow:inset 0 0 0 1.5px #EAE2D6;font-size:12px;font-weight:800;color:#5A3620}
