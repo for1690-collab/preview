@@ -987,7 +987,7 @@ function accountCardHtml(u) {
       <div class="sub" style="margin:0 0 6px">가입할 때 받지 않았던 항목입니다. 이메일을 넣어 두면 비밀번호를 잊었을 때 관리자가 찾아 줄 수 있습니다.</div>
       <div style="display:flex;gap:6px"><input id="acctNick" maxlength="12" placeholder="닉네임" value="${esc(u.nickname || '')}"
         style="flex:1;height:34px;border:1.5px solid #EDE3DE;border-radius:10px;padding:0 9px;font-size:13px">
-      <input id="acctEmail" type="email" inputmode="email" placeholder="name@example.com" value="${esc(u.emailMask || '')}"
+      <input id="acctEmail" type="email" inputmode="email" placeholder="name@example.com${u.emailMask ? ' (현재 ' + esc(u.emailMask) + ')' : ''}"
         style="flex:1.4;height:34px;border:1.5px solid #EDE3DE;border-radius:10px;padding:0 9px;font-size:13px"></div>
       <div class="stf-btns" style="margin-top:6px"><button class="stf-b small" id="acctSave">저장</button></div>
       <div class="sub" id="acctMsg" style="margin-top:4px;color:#B03A50"></div></div>`;
@@ -1007,11 +1007,12 @@ function bindAccount() {
     const nick = ($('#acctNick') || {}).value || '';
     const email = ($('#acctEmail') || {}).value || '';
     const m = $('#acctMsg');
-    // 마스킹된 이메일(do***@gmail.com)이 그대로 남아 있으면 보내지 않는다
-    if (email.indexOf('***') >= 0) { if (m) m.textContent = '이메일을 새로 적어 주세요.'; return; }
+    const payload = { consent: { required: true, marketing: !!(cafeUser() || {}).marketing } };
+    if (nick.trim()) payload.nickname = nick.trim();
+    if (email.trim()) payload.email = email.trim();
+    if (!payload.nickname && !payload.email) { if (m) m.textContent = '닉네임이나 이메일 중 하나는 적어 주세요.'; return; }
     s.disabled = true;
-    window.CafeAuth.profileUpdate({ nickname: nick, email, consent: { required: true, marketing: !!(cafeUser() || {}).marketing } })
-      .then((r) => {
+    window.CafeAuth.profileUpdate(payload).then((r) => {
         s.disabled = false;
         if (!r || !r.ok) { if (m) m.textContent = (r && r.error) || '저장하지 못했습니다.'; return; }
         toast('저장했습니다.');

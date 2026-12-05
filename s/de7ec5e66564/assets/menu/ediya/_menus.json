@@ -1,0 +1,78 @@
+{
+ "brand": "ediya",
+ "count": 9,
+ "items": [
+  {
+   "menu": "americano",
+   "name": "카페 아메리카노",
+   "file": "americano.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1697070552345.png",
+   "bytes": 4164
+  },
+  {
+   "menu": "cafe-mocha",
+   "name": "카페 모카",
+   "file": "cafe-mocha.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1721113750256.png",
+   "bytes": 8844
+  },
+  {
+   "menu": "camomile-tea",
+   "name": "꿀배 캐모마일티",
+   "file": "camomile-tea.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1795586463887.png",
+   "bytes": 10526
+  },
+  {
+   "menu": "choco-latte",
+   "name": "가나 초코라떼",
+   "file": "choco-latte.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1790644990119.png",
+   "bytes": 11124
+  },
+  {
+   "menu": "cold-brew",
+   "name": "콜드브루",
+   "file": "cold-brew.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1648685292664.png",
+   "bytes": 7338
+  },
+  {
+   "menu": "condensed-latte",
+   "name": "연유 카페라떼",
+   "file": "condensed-latte.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1721112161849.png",
+   "bytes": 3086
+  },
+  {
+   "menu": "cookie",
+   "name": "더블초코 쿠키",
+   "file": "cookie.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1793942332878.png",
+   "bytes": 12298
+  },
+  {
+   "menu": "green-tea-latte",
+   "name": "말차라떼",
+   "file": "green-tea-latte.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1765781675701.png",
+   "bytes": 3314
+  },
+  {
+   "menu": "vanilla-latte",
+   "name": "바닐라빈 딥라떼",
+   "file": "vanilla-latte.webp",
+   "source": "https://www.ediya.com/contents/drink.html",
+   "image": "https://www.ediya.com/files/menu/IMG_1795573053656.png",
+   "bytes": 9048
+  }
+ ]
+}

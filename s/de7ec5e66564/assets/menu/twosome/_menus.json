@@ -1,0 +1,126 @@
+{
+ "brand": "twosome",
+ "count": 15,
+ "items": [
+  {
+   "menu": "americano",
+   "name": "아메리카노",
+   "file": "americano.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-06-30/제휴FR_20260629_투썸플레이스_아메리카노-R_1080x640.jpg",
+   "bytes": 5320
+  },
+  {
+   "menu": "cafe-latte",
+   "name": "카페라떼",
+   "file": "cafe-latte.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-06-30/제휴FR_20260629_투썸플레이스_카페라떼-R_1080x640.jpg",
+   "bytes": 5082
+  },
+  {
+   "menu": "vanilla-latte",
+   "name": "바닐라라떼",
+   "file": "vanilla-latte.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-06-30/제휴FR_20260629_투썸플레이스_바닐라라떼-R_1080x640.jpg",
+   "bytes": 8696
+  },
+  {
+   "menu": "caramel-macchiato",
+   "name": "카라멜마끼아또",
+   "file": "caramel-macchiato.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-06-30/제휴FR_20260629_투썸플레이스_카라멜마끼아또-R_1080x640.jpg",
+   "bytes": 6234
+  },
+  {
+   "menu": "cafe-mocha",
+   "name": "카페모카",
+   "file": "cafe-mocha.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-06-30/제휴FR_20260629_투썸플레이스_카페모카-R_1080x640.jpg",
+   "bytes": 5028
+  },
+  {
+   "menu": "cold-brew",
+   "name": "콜드브루",
+   "file": "cold-brew.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2019-11-19/제휴FR_20191113_투썸플레이스_콜드브루L_1080x640.jpg",
+   "bytes": 7572
+  },
+  {
+   "menu": "cold-brew-latte",
+   "name": "콜드브루라떼",
+   "file": "cold-brew-latte.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2021-01-14/제휴FR_20210112_투썸플레이스_콜드브루라떼-R_1080x640.jpg",
+   "bytes": 9090
+  },
+  {
+   "menu": "spanish-condensed-latte",
+   "name": "스페니쉬연유라떼",
+   "file": "spanish-condensed-latte.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2025-03-31/제휴FR_20250328_투썸플레이스_스페니쉬연유라떼-R_1080x640.jpg",
+   "bytes": 7368
+  },
+  {
+   "menu": "vanilla-bean-latte",
+   "name": "바닐라빈 라떼",
+   "file": "vanilla-bean-latte.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2025-07-31/제휴FR_20250730_투썸플레이스_바닐라빈-라떼-R_1080x640.jpg",
+   "bytes": 9224
+  },
+  {
+   "menu": "java-chip-frappe",
+   "name": "자바칩 프라페",
+   "file": "java-chip-frappe.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-10-30/제휴FR_20261029_투썸플레이스_자바칩-프라페-R_1080x640.jpg",
+   "bytes": 10986
+  },
+  {
+   "menu": "black-sesame-latte",
+   "name": "흑임자 라떼",
+   "file": "black-sesame-latte.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-08-31/제휴FR_20260828_투썸플레이스_흑임자-라떼-R_1080x640.jpg",
+   "bytes": 7762
+  },
+  {
+   "menu": "choco-latte",
+   "name": "초콜릿라떼",
+   "file": "choco-latte.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-08-13/제휴FR_20260812_투썸플레이스_초콜릿라떼-R_1080x640.jpg",
+   "bytes": 8496
+  },
+  {
+   "menu": "green-tea-latte",
+   "name": "그린티라떼",
+   "file": "green-tea-latte.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2019-11-19/제휴FR_20191113_투썸플레이스_그린티라떼L_1080x640.jpg",
+   "bytes": 8826
+  },
+  {
+   "menu": "royal-milk-tea",
+   "name": "로얄밀크티",
+   "file": "royal-milk-tea.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-06-30/제휴FR_20260629_투썸플레이스_로얄밀크티-R_1080x640.jpg",
+   "bytes": 7994
+  },
+  {
+   "menu": "strawberry-cream-cake",
+   "name": "스초생®",
+   "file": "strawberry-cream-cake.webp",
+   "source": "https://mobile.yogiyo.co.kr/shops/501346",
+   "image": "https://images.yogiyo.co.kr/image/yogiyo/PARTNER_FR_IMG/투썸플레이스/2026-11-12/제휴FR_20261111_투썸플레이스_스초생_1080x640.jpg",
+   "bytes": 13260
+  }
+ ]
+}
