@@ -785,7 +785,36 @@ function addDetailLayers() {
         paint: { 'line-color': MAPS.dark ? '#3A4557' : '#DFD3C2', 'line-width': 0.6, 'line-opacity': 0.8 }
       }, firstSymbolId());
     }
-    if (!has('poilabels')) {
+    const poiTiers = [
+      { id: 'poilabels', minzoom: 13.5, pad: 1.5,
+        cls: ['cafe', 'restaurant', 'fast_food', 'convenience', 'supermarket', 'school', 'kindergarten',
+              'hospital', 'pharmacy', 'bank', 'park', 'parking', 'subway', 'bus', 'railway', 'townhall',
+              'library', 'marketplace', 'department_store', 'lodging', 'attraction'] },
+      { id: 'poilabels2', minzoom: 15, pad: 1,
+        cls: ['bar', 'pub', 'bakery', 'butcher', 'greengrocer', 'clinic', 'post', 'fuel', 'sports_centre',
+              'fitness_centre', 'beauty', 'hairdresser', 'clothes', 'electronics', 'hardware', 'laundry',
+              'florist', 'gift', 'stationery', 'books', 'shoes', 'sports', 'mobile_phone', 'optician',
+              'veterinary', 'dentist', 'doctors', 'police', 'fire_station', 'government', 'variety_store',
+              'toys', 'travel_agency', 'estate_agent', 'insurance', 'office', 'car_repair', 'car', 'bicycle',
+              'museum', 'theatre', 'cinema', 'place_of_worship', 'social_facility', 'college', 'university'] }
+    ];
+    poiTiers.forEach((t) => {
+      if (has(t.id)) return;
+      m.addLayer({
+        id: t.id, type: 'symbol', source: src, 'source-layer': 'poi', minzoom: t.minzoom,
+        filter: ['all', ['has', 'name'], ['match', ['get', 'class'], t.cls, true, false]],
+        layout: {
+          'text-field': ['coalesce', ['get', 'name:ko'], ['get', 'name']],
+          'text-font': font,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9.5, 16, 11, 18, 12.5],
+          'text-max-width': 9, 'text-padding': t.pad, 'text-allow-overlap': false
+        },
+        paint: { 'text-color': MAPS.dark ? '#9EAAB8' : '#7A7064',
+                 'text-halo-color': MAPS.dark ? 'rgba(20,24,30,.9)' : 'rgba(255,255,255,.95)',
+                 'text-halo-width': 1.5 }
+      }, firstSymbolId());
+    });
+    if (false) {
       m.addLayer({
         id: 'poilabels', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 13.5,
         filter: ['all', ['has', 'name'],
@@ -1046,7 +1075,11 @@ function flyView(lat, lng, z, animate) {
   const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (animate && !calm) {
     S.map.once('moveend', done);
-    S.map.flyTo({ center: [c[1], c[0]], zoom: z, duration: 700, curve: 1.35, essential: true });
+    // 네이버·카카오 지도처럼 확대/축소는 제자리에서 부드럽게 — 크게 날아갔다 오지 않는다
+    const cur = S.map.getZoom();
+    const dz = Math.abs(z - cur);
+    const dur = Math.max(260, Math.min(620, 220 + dz * 130));
+    S.map.easeTo({ center: [c[1], c[0]], zoom: z, duration: dur, easing: (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2, essential: true });
   } else {
     try { S.map.jumpTo({ center: [c[1], c[0]], zoom: z }); } finally { done(); }
   }
