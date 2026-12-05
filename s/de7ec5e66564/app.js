@@ -39,7 +39,7 @@ const S = {
   timings: { started: performance.now() }
 };
 
-const ME_ZOOM = 16;      // 내 위치를 주인공으로 두는 첫 화면 배율(동네 블록 + 주변 300~500m)
+const ME_ZOOM = 15;      // 내 위치를 주인공으로 두는 첫 화면 배율(동네 블록 + 주변 300~500m). MapLibre 배율은 512px 타일 기준이라 Leaflet 16 과 같은 크기
 
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -450,28 +450,305 @@ function renderSummary(list) {
   el.innerHTML = `<span class="s1">${parts.join(' · ')}</span>`;
 }
 
-/* ── 지도 ── */
+/* ── 지도 (MapLibre GL · OpenFreeMap 벡터) ──────────────────────────────────
+   Leaflet + OSM 래스터 타일 → MapLibre GL JS + OpenFreeMap 벡터 타일(무료·열쇠 없음).
+   · 엔진(약 800KB)은 첫 화면을 그린 뒤에 받는다 — 로컬 vendor 우선, 실패하면 CDN 한 번.
+   · 먼저 빈 배경 스타일로 지도를 띄워 마커·목록·가격이 곧바로 뜨게 하고,
+     벡터 스타일은 그 뒤에 받는다. 타일이 안 와도(오프라인·느린 회선) 마커는 그대로 남는다.
+   · 엔진을 못 받아도 목록·상세·검색은 그대로 동작하고, 지도 자리에는 안내와 재시도 버튼만 남는다.
+*/
+const MAPK = {
+  js: 'vendor/maplibre/maplibre-gl.js',
+  css: 'vendor/maplibre/maplibre-gl.css',
+  cdnJs: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
+  cdnCss: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
+  light: 'https://tiles.openfreemap.org/styles/liberty',    // 라이트(기본)
+  dark: 'https://tiles.openfreemap.org/styles/fiord',       // 야간 모드
+  loading: null, ready: false, styleOk: false, busy: false, styleFailed: false,
+  styleTimer: null, retried: false
+};
+const MAPS = { dark: false, threeD: false };   // 야간·3D 는 기본 아님
+const MAP_BLUE = '#2563EB';                    // A안(클린 라이트) 파란 포인트
+const MAP_BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#F2F4F3' } }] };
+
+function mapLinkOnce(href) {
+  return new Promise((res) => {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = href;
+    l.onload = res; l.onerror = res;            // 실패해도 다음 경로로 넘어간다
+    document.head.appendChild(l);
+  });
+}
+function mapScriptOnce(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = () => res();
+    s.onerror = () => rej(new Error('map script'));
+    document.head.appendChild(s);
+  });
+}
+/* 엔진 지연 로드 — 로컬 vendor 가 없거나 깨졌을 때만 CDN 으로 한 번 더 시도한다. */
+function ensureMapLibre() {
+  if (window.maplibregl) return Promise.resolve();
+  if (MAPK.loading) return MAPK.loading;
+  MAPK.loading = mapLinkOnce(MAPK.css)
+    .then(() => mapScriptOnce(MAPK.js))
+    .catch(() => mapLinkOnce(MAPK.cdnCss).then(() => mapScriptOnce(MAPK.cdnJs)))
+    .then(() => { if (!window.maplibregl) throw new Error('maplibre-gl'); })
+    .catch((e) => { MAPK.loading = null; throw e; });
+  return MAPK.loading;
+}
+function mapHasWebGL() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch (e) { return false; }
+}
+/* 지도 자리 안내문 — 실패했을 때는 재시도 버튼과 함께 */
+function mapNotice(text, retry) {
+  const box = $('#mapNotice'), msg = $('#mapNoticeMsg'), rb = $('#mapRetry');
+  if (!box) return;
+  if (!text) { box.hidden = true; return; }
+  if (msg) msg.textContent = text;
+  if (rb) rb.hidden = !retry;
+  box.hidden = false;
+}
 function initMap() {
-  if (typeof L === 'undefined') return;
-  S.map = L.map('map', { zoomControl: false, attributionControl: true, preferCanvas: true,
-    zoomSnap: 0.25, zoomDelta: 0.5 })   // 소수 배율 — 반경 단계가 훅 튀지 않고 원 크기에 맞춰 잡힌다
-    .setView([S.center.lat, S.center.lng], 12);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '© OpenStreetMap', keepBuffer: 4,
-    updateWhenIdle: false, updateWhenZooming: false   // 비행 중 타일 갈아끼우기 멈춤 — 빈칸·깜빡임 방지
-  }).addTo(S.map);
-  S.svg = L.svg({ padding: 0.4 });   // 원(정확도·반경)은 캔버스 대신 SVG 로 그려 선명하게
-  // 사용자가 지도를 직접 옮기거나 지역·매장으로 시점이 잡히면, 늦게 온 GPS로 끌어오지 않는다.
-  S.map.on('dragstart zoomstart', () => { if (!S.silentView && !S.flying) S.movedByUser = true; });
-  // 배율이 바뀌면 가격 칩·클러스터를 그 배율에 맞게 다시 그린다.
-  // 애니메이션 중에는 그리지 않고(마커가 튀지 않게) 끝난 뒤 한 번만.
-  S.map.on('zoomend moveend', scheduleMarkers);
-  drawMe();
-  bindMapResize();
+  const start = () => {
+    mapNotice('지도 준비 중…', false);
+    ensureMapLibre().then(() => {
+      // WebGL 이 없는 브라우저에서도 목록·검색은 그대로 쓸 수 있다
+      if (!mapHasWebGL()) {
+        document.body.classList.add('map-failed');
+        mapNotice('이 기기에서는 지도를 표시할 수 없습니다.', false);
+        return;
+      }
+      setupMap();
+    }).catch(() => {
+      document.body.classList.add('map-failed');
+      mapNotice('지도를 불러오지 못했습니다.', true);
+    });
+  };
+  const retry = () => {
+    mapNotice('지도 준비 중…', false);
+    ensureMapLibre().then(() => {
+      if (S.map) loadFullStyle(); else setupMap();
+    }).catch(() => mapNotice('지도를 불러오지 못했습니다.', true));
+  };
+  const bindRetry = () => { const rb = $('#mapRetry'); if (rb && !rb.__bound) { rb.__bound = 1; rb.onclick = retry; } };
+  bindRetry();
+  // 첫 페인트를 막지 않는다 — 두 프레임 뒤(=화면이 그려진 뒤)에 800KB 를 받기 시작한다.
+  const later = () => requestAnimationFrame(() => requestAnimationFrame(() => { bindRetry(); start(); }));
+  if (document.readyState === 'complete') later();
+  else window.addEventListener('load', later, { once: true });
+}
+
+/* 배율·경도 → 세계 픽셀(512 * 2^z). Leaflet project/unproject 자리를 대신한다. */
+function mercY(lat) {
+  const s = Math.sin(clamp(lat, -85.051129, 85.051129) * Math.PI / 180);
+  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+}
+function projectAt(lat, lng, z) {
+  const w = 512 * Math.pow(2, z);
+  return { x: (lng + 180) / 360 * w, y: mercY(lat) * w };
+}
+function unprojectAt(x, y, z) {
+  const w = 512 * Math.pow(2, z);
+  const n = Math.PI - 2 * Math.PI * (y / w);
+  return {
+    lng: x / w * 360 - 180,
+    lat: 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)))
+  };
+}
+
+function setupMap() {
+  if (S.map || !window.maplibregl) return;
+  let m;
+  try {
+    m = new maplibregl.Map({
+      container: 'map',
+      style: MAP_BLANK,                  // 빈 배경으로 먼저 띄운다 — 벡터 스타일은 곧이어
+      center: [S.center.lng, S.center.lat],
+      zoom: 11,
+      pitch: MAPS.threeD ? 55 : 0,
+      bearing: MAPS.threeD ? -20 : 0,
+      attributionControl: false,          // 저작자 표기는 화면 아래 고정 칩(#mapCredits)으로 최소 표기
+      fadeDuration: 120,
+      maxPitch: 70,
+      pitchWithRotate: false,
+      dragRotate: false,
+      renderWorldCopies: false
+    });
+  } catch (e) {
+    document.body.classList.add('map-failed');
+    mapNotice('이 기기에서는 지도를 표시할 수 없습니다.', false);
+    return;
+  }
+  S.map = m;
+  window.__map = m;
+  window.__mapErrors = [];
+  window.__mapState = () => ({
+    engine: 'maplibre', ready: MAPK.ready, styleOk: MAPK.styleOk, styleFailed: MAPK.styleFailed,
+    dark: MAPS.dark, threeD: MAPS.threeD, markers: Object.keys(S.markers).length,
+    movedByUser: S.movedByUser, flying: S.flying
+  });
+  m.on('error', (e) => {
+    const msg = e && e.error ? (e.error.message || String(e.error)) : String(e);
+    if (window.__mapErrors.length < 40) window.__mapErrors.push(msg);
+    // 벡터 스타일 자체를 못 받은 경우(오프라인 등)만 안내 — 타일 한 장 실패로는 띄우지 않는다
+    if (MAPK.styleOk || MAPK.styleFailed) return;
+    clearTimeout(MAPK.graceTimer);
+    MAPK.graceTimer = setTimeout(() => { if (!MAPK.styleOk) mapStyleFailed(); }, 2500);
+  });
+  try { m.touchZoomRotate.disableRotation(); m.keyboard.disableRotation(); } catch (e) {}
+
+  // 사용자가 직접 옮겼을 때만 자동 추적을 멈춘다(프로그램 이동은 silentView·flying 으로 걸러진다)
+  const markUser = () => { if (!S.silentView && !S.flying) S.movedByUser = true; };
+  m.on('dragstart', markUser);
+  m.on('zoomstart', markUser);
+  m.on('moveend', scheduleMarkers);
+  m.on('zoomend', scheduleMarkers);
+  m.on('webglcontextlost', () => mapNotice('지도를 다시 불러오는 중…', false));
+  m.on('webglcontextrestored', () => { mapNotice(null); try { drawMarkers(visibleStores()); drawMe(); drawRadiusCircle(); } catch (e) {} });
+
+  m.once('load', () => {
+    MAPK.ready = true; MAPK.busy = false;
+    mapNotice(null);
+    document.body.classList.add('map-ready');
+    try { drawMe(); drawRadiusCircle(); } catch (e) {}   // 타일이 없어도 내 위치 점은 뜨게
+    try { drawMarkers(visibleStores()); } catch (e) {}
+    try { replayView(); } catch (e) {}
+    // 빈 배경을 한 프레임 그린 뒤 벡터 스타일·타일을 받는다(첫 화면 체감 보호)
+    setTimeout(loadFullStyle, 60);
+  });
+  m.on('style.load', () => {
+    if (!MAPK.ready) return;             // 첫 빈 스타일 로드는 위 load 핸들러가 처리
+    MAPK.styleOk = true; MAPK.styleFailed = false; MAPK.busy = false;
+    clearTimeout(MAPK.styleTimer);
+    mapNotice(null);
+    decorateStyle();
+    ensureOverlays();
+    drawMe();
+    drawRadiusCircle();
+    drawMarkers(visibleStores());
+  });
+}
+
+/* 지금 테마의 벡터 스타일을 받는다. 실패하면 빈 배경 위에 마커만 남기고 안내한다. */
+function loadFullStyle() {
+  if (!S.map || !MAPK.ready) return;
+  const url = MAPS.dark ? MAPK.dark : MAPK.light;
+  MAPK.busy = true; MAPK.styleOk = false; MAPK.styleFailed = false;
+  clearTimeout(MAPK.styleTimer);
+  MAPK.styleTimer = setTimeout(() => { if (!MAPK.styleOk) mapStyleFailed(); }, 15000);
+  try {
+    S.map.setStyle(url, { diff: false });
+  } catch (e) { mapStyleFailed(); }
+}
+function mapStyleFailed() {
+  if (MAPK.styleFailed) return;
+  MAPK.styleFailed = true; MAPK.styleOk = false; MAPK.busy = false;
+  clearTimeout(MAPK.styleTimer);
+  drawMarkers(visibleStores());          // 마커는 빈 배경 위에서도 그대로 보인다
+  mapNotice('지도를 불러오지 못했습니다.', true);
+}
+
+/* 엔진이 늦게 떠서 놓친 시점을 한 번 되살린다(내 위치·반경·지역 맞추기). */
+function replayView() {
+  if (!S.map || !MAPK.ready) return;
+  if (S.radius) { applyRadiusView(false); return; }
+  if (S.geoCentered && S.myPos && !S.movedByUser) { centerOnPoint(S.myPos.lat, S.myPos.lng, ME_ZOOM); return; }
+  if (S.pendingFit) { S.pendingFit = false; fitView(visibleStores()); }
+}
+
+/* 한글 라벨 우선 — 원 타일의 '영문+한글' 겹침을 줄인다 */
+function koreanLabels() {
+  try {
+    const st = S.map.getStyle(); if (!st || !st.layers) return;
+    const kor = ['coalesce', ['get', 'name:ko'], ['get', 'name'], ['get', 'name:latin'], ['get', 'name_en']];
+    st.layers.forEach((l) => {
+      if (l.type !== 'symbol') return;
+      const tf = l.layout && l.layout['text-field'];
+      const str = JSON.stringify(tf === undefined ? '' : tf);
+      if (str.indexOf('name:nonlatin') >= 0 || str.indexOf('name_en') >= 0 || str.indexOf('"name"') >= 0) {
+        try { S.map.setLayoutProperty(l.id, 'text-field', kor); } catch (e) {}
+      }
+    });
+  } catch (e) {}
+}
+function firstSymbolId() {
+  try {
+    const ls = (S.map.getStyle().layers || []);
+    const l = ls.find((x) => x.type === 'symbol');
+    return l ? l.id : undefined;
+  } catch (e) { return undefined; }
+}
+/* 스타일을 새로 받았을 때: 한글 라벨 + 건물 처리(3D 는 압출, 2D 는 원래 평면) */
+function decorateStyle() {
+  if (!S.map || !MAPK.styleOk) return;
+  koreanLabels();
+  try {
+    const m = S.map;
+    if (m.getLayer('bld3d')) m.removeLayer('bld3d');
+    if (m.getLayer('building-3d')) m.setLayoutProperty('building-3d', 'visibility', MAPS.threeD ? 'none' : 'visible');
+    if (MAPS.threeD) {
+      const before = firstSymbolId();
+      m.addLayer({
+        id: 'bld3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
+        paint: {
+          'fill-extrusion-color': MAPS.dark
+            ? ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 12],
+                0, '#242d42', 18, '#2c3750', 45, '#36425e', 90, '#414f6d']
+            : ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 12],
+                0, '#f4f6f8', 18, '#e7ebef', 45, '#d8dee5', 90, '#c9d1da'],
+          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['*', ['coalesce', ['get', 'height'], 9], 1], 9],
+          'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+          'fill-extrusion-opacity': 0.94
+        }
+      }, before);
+    }
+  } catch (e) {}
+}
+
+/* 야간 모드(기본 아님) — 지도 스타일만 바꾸고 화면 UI 는 그대로 */
+function setMapTheme(dark) {
+  MAPS.dark = !!dark;
+  document.body.classList.toggle('map-dark', MAPS.dark);
+  const btn = $('#themeBtn');
+  if (btn) { btn.classList.toggle('on', MAPS.dark); btn.setAttribute('aria-pressed', MAPS.dark ? 'true' : 'false'); }
+  store.set('cafegap.mapstyle.v1', MAPS.dark ? 'dark' : 'light');
+  if (!S.map || !MAPK.ready) return;
+  loadFullStyle();
+}
+/* 3D(기울이기, 기본 아님) — 성능 부담이 있어 선택 버튼으로만 */
+function setMap3D(on) {
+  MAPS.threeD = !!on;
+  const btn = $('#tiltBtn');
+  if (btn) { btn.classList.toggle('on', MAPS.threeD); btn.setAttribute('aria-pressed', MAPS.threeD ? 'true' : 'false'); }
+  store.set('cafegap.map3d.v1', MAPS.threeD);
+  if (!S.map || !MAPK.ready) return;
+  try {
+    S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: MAPS.threeD ? -20 : 0, duration: 800, essential: true });
+  } catch (e) {}
+  decorateStyle();
+}
+function restoreMapPrefs() {
+  MAPS.dark = store.get('cafegap.mapstyle.v1', 'light') === 'dark';
+  MAPS.threeD = store.get('cafegap.map3d.v1', false) === true;
+  document.body.classList.toggle('map-dark', MAPS.dark);
+  const tb = $('#themeBtn'); if (tb) { tb.classList.toggle('on', MAPS.dark); tb.setAttribute('aria-pressed', MAPS.dark ? 'true' : 'false'); }
+  const tt = $('#tiltBtn'); if (tt) { tt.classList.toggle('on', MAPS.threeD); tt.setAttribute('aria-pressed', MAPS.threeD ? 'true' : 'false'); }
+}
+
+/* 지도 캔버스 크기(MapLibre 에는 getSize 가 없어 컨테이너에서 읽는다) */
+function mapSize() {
+  const c = (S.map && S.map.getContainer && S.map.getContainer()) || $('#map');
+  return c ? { x: c.clientWidth, y: c.clientHeight } : { x: innerWidth, y: innerHeight };
 }
 /* 화면에서 지도가 실제로 보이는 세로 구간(상단 바 아래 ~ 하단 시트 위). 고정값이 아니라 실측. */
 function mapVisibleBand() {
-  const H = S.map ? S.map.getSize().y : innerHeight;
+  const H = S.map ? mapSize().y : innerHeight;
   const tb = $('#topbar');
   const tbr = tb ? tb.getBoundingClientRect() : null;
   const top = tbr ? clamp(tbr.bottom + 6, 0, H - 200) : 0;
@@ -480,45 +757,93 @@ function mapVisibleBand() {
   const bottom = shr ? clamp(shr.top - 6, top + 140, H) : H;
   return { top, bottom, mid: (top + bottom) / 2, height: bottom - top, H };
 }
-/* 한 지점이 '보이는 지도 영역'의 세로 한가운데에 오도록 시점을 잡는다(하단 시트 보정).   지도 중심을 그만큼 위로 올려, 내 위치 점이 시트에 가리지 않게 한다. */
+/* 지도 중심을 그대로 옮긴다(시트 보정 없음) */
+function mapJumpTo(lat, lng, zoom) {
+  if (!S.map || lat == null || lng == null) return;
+  S.silentView = true;
+  try { S.map.jumpTo({ center: [lng, lat], zoom: zoom || S.map.getZoom() }); } finally { S.silentView = false; }
+}
+/* 한 지점이 '보이는 지도 영역'의 세로 한가운데에 오도록 시점을 잡는다(하단 시트 보정). */
 function centerOnPoint(lat, lng, zoom) {
   if (!S.map || lat == null || lng == null) return;
   const z = zoom || ME_ZOOM;
   const band = mapVisibleBand();
-  const size = S.map.getSize();
-  const target = S.map.project([lat, lng], z);
-  const center = S.map.unproject(target.add([0, size.y / 2 - band.mid]), z);
-  S.silentView = true;
-  try { S.map.setView([center.lat, center.lng], z, { animate: false }); } finally { S.silentView = false; }
+  const size = mapSize();
+  const p = projectAt(lat, lng, z);
+  const c = unprojectAt(p.x, p.y + (size.y / 2 - band.mid), z);
+  mapJumpTo(c.lat, c.lng, z);
 }
 /* 기존 호출부(상세 열기 등) 호환 */
 function mapCenterTo(lat, lng, zoom) { centerOnPoint(lat, lng, zoom); }
 
+/* ── 원(정확도·반경) GeoJSON ── */
+function circleRing(lng, lat, rMeters, n) {
+  const R = 6378137, pts = [];
+  const la = lat * Math.PI / 180;
+  for (let i = 0; i <= n; i++) {
+    const a = i * Math.PI * 2 / n;
+    const dLat = rMeters * Math.sin(a) / R * 180 / Math.PI;
+    const dLng = rMeters * Math.cos(a) / (R * Math.cos(la)) * 180 / Math.PI;
+    pts.push([lng + dLng, lat + dLat]);
+  }
+  return pts;
+}
+function emptyFC() { return { type: 'FeatureCollection', features: [] }; }
+function polygonFC(rings) {
+  return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: rings } }] };
+}
+const WORLD_RING = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+/* 반경 밖만 살짝 어둡게: 바깥(세계)을 채우고 반경 안을 구멍으로 뚫는다 */
+function maskFC(c, radius) {
+  return polygonFC([WORLD_RING, circleRing(c.lng, c.lat, radius, 96).reverse()]);
+}
+/* 반경 밖 어둡게 / 반경 선 / 정확도 원 — 스타일을 바꿔도 다시 깔린다 */
+function ensureOverlays() {
+  if (!S.map || !MAPK.styleOk) return;
+  const m = S.map;
+  const before = firstSymbolId();
+  const addSrc = (id) => { if (!m.getSource(id)) m.addSource(id, { type: 'geojson', data: emptyFC() }); };
+  const addLayer = (def) => { if (!m.getLayer(def.id)) m.addLayer(def, before); };
+  try {
+    addSrc('radius-mask');
+    addSrc('radius-ring');
+    addSrc('me-acc');
+    addLayer({ id: 'radius-mask-fill', type: 'fill', source: 'radius-mask', paint: { 'fill-color': '#101820', 'fill-opacity': 0.20 } });
+    addLayer({ id: 'radius-fill', type: 'fill', source: 'radius-ring', paint: { 'fill-color': MAP_BLUE, 'fill-opacity': 0.05 } });
+    addLayer({ id: 'radius-line', type: 'line', source: 'radius-ring', paint: { 'line-color': MAP_BLUE, 'line-opacity': 0.85, 'line-width': 1.8, 'line-dasharray': [2.4, 2.4] } });
+    addLayer({ id: 'me-acc-fill', type: 'fill', source: 'me-acc', paint: { 'fill-color': MAP_BLUE, 'fill-opacity': 0.12 } });
+    addLayer({ id: 'me-acc-line', type: 'line', source: 'me-acc', paint: { 'line-color': MAP_BLUE, 'line-opacity': 0.55, 'line-width': 1.4 } });
+  } catch (e) {}
+}
+function setOverlayData(id, data) {
+  if (!S.map || !MAPK.styleOk) return;
+  const src = S.map.getSource(id);
+  if (src) { try { src.setData(data); } catch (e) {} }
+}
+
+/* 내 위치(파란 점 + 정확도 원) */
 function drawMe() {
-  if (!S.map) return;
-  if (!S.myPos) {           // 위치를 아직 모를 때는 가짜 점을 찍지 않는다
-    if (S.meMarker) { S.map.removeLayer(S.meMarker); S.meMarker = null; }
-    if (S.meCircle) { S.map.removeLayer(S.meCircle); S.meCircle = null; }
+  if (!S.map || !MAPK.ready) return;
+  if (!S.myPos) {                       // 위치를 아직 모를 때는 가짜 점을 찍지 않는다
+    if (S.meMarker) { try { S.meMarker.remove(); } catch (e) {} S.meMarker = null; }
+    setOverlayData('me-acc', emptyFC()); S.meCircle = null;
     return;
   }
-  const latlng = [S.myPos.lat, S.myPos.lng];
+  const lnglat = [S.myPos.lng, S.myPos.lat];
   if (!S.meMarker) {
-    S.meMarker = L.marker(latlng, {
-      zIndexOffset: 3000, interactive: false, keyboard: false,
-      icon: L.divIcon({
-        className: '', iconSize: [22, 22], iconAnchor: [11, 11],
-        html: '<div class="mecoffeedot"><i class="mehalo"></i><i class="mecore"></i><span class="melabel">내 위치</span></div>'
-      })
-    }).addTo(S.map);
-  } else S.meMarker.setLatLng(latlng);
+    const el = document.createElement('div');
+    el.className = 'mecoffeedot';
+    el.innerHTML = '<i class="mehalo"></i><i class="mecore"></i><span class="melabel">내 위치</span>';
+    S.meMarker = new maplibregl.Marker({ element: el, anchor: 'center', pitchAlignment: 'viewport' })
+      .setLngLat(lnglat).addTo(S.map);
+  } else S.meMarker.setLngLat(lnglat);
+  ensureOverlays();
   const acc = Number(S.myAcc);
   if (acc > 0) {
     const r = Math.min(acc, 3000);
-    if (!S.meCircle) {
-      S.meCircle = L.circle(latlng, { radius: r, color: '#2C7BE5', weight: 1.8, opacity: .62,
-        fillColor: '#2C7BE5', fillOpacity: .10, interactive: false, className: 'meacc', renderer: S.svg }).addTo(S.map);
-    } else { S.meCircle.setLatLng(latlng); S.meCircle.setRadius(r); }
-  } else if (S.meCircle) { S.map.removeLayer(S.meCircle); S.meCircle = null; }
+    setOverlayData('me-acc', polygonFC([circleRing(lnglat[0], lnglat[1], r, 64)]));
+    S.meCircle = true;
+  } else { setOverlayData('me-acc', emptyFC()); S.meCircle = null; }
 }
 
 /* 반경 원(500m/1km/3km) — 어디까지가 그 반경인지 지도에 그린다 */
@@ -529,58 +854,47 @@ function radiusRing(c, radius, n) {
   const pts = [];
   for (let i = 0; i < n; i++) {
     const t = (i / n) * Math.PI * 2;
-    pts.push([c.lat + dLat * Math.sin(t), c.lng + dLng * Math.cos(t)]);
+    pts.push([c.lng + dLng * Math.cos(t), c.lat + dLat * Math.sin(t)]);
   }
+  pts.push(pts[0]);
   return pts;
 }
 function drawRadiusCircle() {
-  if (!S.map) return;
+  if (!S.map || !MAPK.ready) return;
+  ensureOverlays();
   const c = radiusBase();
   if (!S.radius || !c) {
-    if (S.radiusCircle) { S.map.removeLayer(S.radiusCircle); S.radiusCircle = null; }
-    if (S.radiusMask) { S.map.removeLayer(S.radiusMask); S.radiusMask = null; }
+    setOverlayData('radius-ring', emptyFC());
+    setOverlayData('radius-mask', emptyFC());
+    S.radiusCircle = null; S.radiusMask = null;
     return;
   }
-  if (!S.radiusCircle) {
-    S.radiusCircle = L.circle([c.lat, c.lng], { radius: S.radius, color: '#2C7BE5', weight: 1.8,
-      opacity: .8, dashArray: '7 7', fillColor: '#2C7BE5', fillOpacity: .06, interactive: false,
-      className: 'rcircle', renderer: S.svg }).addTo(S.map);
-  } else { S.radiusCircle.setLatLng([c.lat, c.lng]); S.radiusCircle.setRadius(S.radius); }
-  drawRadiusMask(c);
-  S.radiusCircle.bringToFront();
-  if (S.meCircle) S.meCircle.bringToFront();
-}
-/* 반경 밖을 살짝 어둡게 덮어 '이 안이 3km'가 한눈에 읽히게 한다(지도를 자르지는 않는다) */
-const WORLD_RING = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
-function drawRadiusMask(c) {
-  if (!S.map || !c) return;
-  const rings = [WORLD_RING, radiusRing(c, S.radius, 96)];
-  if (!S.radiusMask) {
-    S.radiusMask = L.polygon(rings, { stroke: false, fillColor: '#12100E', fillOpacity: .20,
-      interactive: false, className: 'rmask', renderer: S.svg }).addTo(S.map);
-  } else S.radiusMask.setLatLngs(rings);
+  setOverlayData('radius-ring', polygonFC([radiusRing(c, S.radius, 96)]));
+  setOverlayData('radius-mask', maskFC({ lng: c.lng, lat: c.lat }, S.radius));
+  S.radiusCircle = true; S.radiusMask = true;
 }
 
 /* 보이는 지도 영역(상단 바 아래 ~ 하단 시트 위)의 한가운데에 (lat,lng)이 오는 중심 */
 function bandCenter(lat, lng, z) {
   const band = mapVisibleBand();
-  const size = S.map.getSize();
-  const p = S.map.project([lat, lng], z);
-  const c = S.map.unproject(p.add([0, size.y / 2 - band.mid]), z);
+  const size = mapSize();
+  const p = projectAt(lat, lng, z);
+  const c = unprojectAt(p.x, p.y + (size.y / 2 - band.mid), z);
   return [c.lat, c.lng];
 }
 /* 원 지름이 보이는 영역의 짧은 쪽을 93% 채우는 배율(0.25 단위) — 화면에 보이는 구간 ≈ 그 반경 */
 function radiusZoom(lat) {
   const band = mapVisibleBand();
-  const size = S.map.getSize();
+  const size = mapSize();
   const short = Math.max(160, Math.min(size.x, band.height));
   const D = short * 0.93;
   const mpp0 = 156543.03392 * Math.cos(lat * Math.PI / 180);   // 배율 0에서 1px 이 덮는 미터
-  const z = Math.log2(D * mpp0 / (2 * S.radius));
-  return Math.max(11, Math.min(17, Math.round(z * 4) / 4));}
+  const z = Math.log2(D * mpp0 / (2 * S.radius)) - 1;   // MapLibre 배율 = 512px 타일 기준(-1)
+  return Math.max(10, Math.min(16, Math.round(z * 4) / 4));
+}
 /* 반경 시점 이동 — 목표 중심·배율로 flyTo. 연달아 누르면 이전 애니메이션을 끊고 마지막 목표로 잇는다. */
 function flyView(lat, lng, z, animate) {
-  if (!S.map) return;
+  if (!S.map || !MAPK.ready) return;
   const c = bandCenter(lat, lng, z);
   const id = ++S.flyId;
   S.silentView = true; S.flying = true;
@@ -590,11 +904,12 @@ function flyView(lat, lng, z, animate) {
   };
   clearTimeout(S.flyTimer);
   S.flyTimer = setTimeout(done, 1400);       // 애니메이션이 취소돼도 상태가 잠기지 않게
-  if (animate) {
+  const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (animate && !calm) {
     S.map.once('moveend', done);
-    S.map.flyTo(c, z, { animate: true, duration: 0.7, easeLinearity: 0.35 });
+    S.map.flyTo({ center: [c[1], c[0]], zoom: z, duration: 700, curve: 1.35, essential: true });
   } else {
-    try { S.map.setView(c, z, { animate: false }); } finally { done(); }
+    try { S.map.jumpTo({ center: [c[1], c[0]], zoom: z }); } finally { done(); }
   }
 }
 
@@ -619,21 +934,38 @@ function scheduleMarkers() {
   S.markerRAF = requestAnimationFrame(() => {
     S.markerRAF = 0;
     if (!S.regionKey) return;
-    if (S.flying || S.map._animatingZoom) { setTimeout(scheduleMarkers, 120); return; }   // 애니메이션 끝난 뒤로 미룬다
+    if (S.flying || (S.map && S.map.isMoving())) { setTimeout(scheduleMarkers, 120); return; }   // 애니메이션 끝난 뒤로 미룬다
     drawMarkers(visibleStores());
   });
 }
+/* MapLibre 마커 요소 — Leaflet divIcon 과 같은 그림(로고 원 + 가격 칩)을 쓴다 */
+function makeMarkerEl(html, size, zOff, onClick) {
+  const el = document.createElement('div');
+  el.className = 'mkw';
+  el.style.width = size + 'px';
+  el.style.height = size + 'px';
+  el.style.zIndex = String(1000 + (zOff || 0));
+  el.innerHTML = html;
+  el.__click = onClick || null;
+  el.addEventListener('click', (ev) => { ev.stopPropagation(); if (el.__click) el.__click(); });
+  return el;
+}
 function drawMarkers(list) {
-  if (!S.map) return;
+  if (!S.map || !MAPK.ready) return;
   const zoom = S.map.getZoom();
+  // 같은 조건이면 다시 그리지 않는다(드래그·미세 이동에서 수백 마커 DOM 을 매번 건드리지 않게)
+  const sig = [zoom.toFixed(3), S.regionKey || '', S.brand, S.radius, S.selectedId || '',
+    list.length, list.length ? list[0].id : '', list.length ? list[list.length - 1].id : ''].join('|');
+  if (sig === S.drawSig && Object.keys(S.markers).length) return;
+  S.drawSig = sig;
   // 배율 15 이하이거나 3km·지역 전체를 볼 때는 가격 칩을 숨겨 겹침을 줄인다.
-  const showPrice = zoom >= 16 && S.radius < 3000;   // 3km에서는 칩을 숨긴다
-  const cellMin = zoom >= 17 ? 0 : (zoom >= 16 ? 30 : (zoom >= 15 ? 38 : 48));
+  const showPrice = zoom >= 15 && S.radius < 3000;   // 3km에서는 칩을 숨긴다
+  const cellMin = zoom >= 16 ? 0 : (zoom >= 15 ? 30 : (zoom >= 14 ? 38 : 48));
   const clusterMin = 2;
   const keep = {};
   // 가격 칩은 서로 겹치지 않게 가까운 매장부터 차례로 자리를 잡고, 자리가 없는 칩은 숨긴다.
   const pts = new Map();
-  list.forEach((s) => { if (s.y != null && s.c !== 'a') pts.set(s.id, S.map.project([s.y, s.x], zoom)); });
+  list.forEach((s) => { if (s.y != null && s.c !== 'a') pts.set(s.id, projectAt(s.y, s.x, zoom)); });
   const chipOk = new Set();
   if (showPrice) {
     const placed = [];
@@ -646,18 +978,21 @@ function drawMarkers(list) {
         placed.push(box); chipOk.add(s.id);
       });
   }
-  const put = (key, latlng, icon, zOff, onClick, sig) => {
+  const put = (key, lngLat, html, size, anchor, zOff, onClick) => {
     keep[key] = true;
     const mk = S.markers[key];
     if (mk) {
-      // 같은 그림이면 setIcon 을 다시 하지 않는다(마커 DOM·로고 다시 그리기 → 깜빡임 방지)
-      if (mk.__sig !== sig) { mk.setIcon(icon); mk.__sig = sig; }
-      mk.setLatLng(latlng); mk.setZIndexOffset(zOff);
+      // 같은 그림이면 다시 그리지 않는다(마커 DOM·로고 다시 그리기 → 깜빡임 방지)
+      if (mk.sig !== html) { mk.el.innerHTML = html; mk.sig = html; }
+      mk.el.style.width = size + 'px'; mk.el.style.height = size + 'px';
+      mk.el.style.zIndex = String(1000 + (zOff || 0));
+      mk.el.__click = onClick || null;
+      mk.marker.setLngLat(lngLat);
     } else {
-      const nm = L.marker(latlng, { icon, zIndexOffset: zOff, riseOnHover: true }).addTo(S.map);
-      nm.__sig = sig;
-      if (onClick) nm.on('click', onClick);
-      S.markers[key] = nm;
+      const el = makeMarkerEl(html, size, zOff, onClick);
+      const marker = new maplibregl.Marker({ element: el, anchor, pitchAlignment: 'viewport' })
+        .setLngLat(lngLat).addTo(S.map);
+      S.markers[key] = { marker, el, sig: html };
     }
   };
   const drawStore = (s) => {
@@ -671,8 +1006,7 @@ function drawMarkers(list) {
       ? `<img class="blogo" data-fb="initial" data-b="${esc(s.b)}" src="${logo}" width="${Math.round(size * 0.78)}" height="${Math.round(size * 0.78)}" alt="" loading="eager" decoding="async">`
       : `<b>${esc((b.initial || '?').slice(0, 2))}</b>`;
     const html = `<div class="mk2${sel ? ' sel' : ''}" style="--bc:${b.color || '#999'};--bi:${b.ink || '#fff'}" title="${esc(s.n)}"><span class="mkc">${inner}</span>${chip}</div>`;
-    const icon = L.divIcon({ className: '', iconSize: [size, size], iconAnchor: [size / 2, size], html });
-    put(s.id, [s.y, s.x], icon, sel ? 1500 : 0, () => openDetail(s.id), html);
+    put(s.id, [s.x, s.y], html, size, 'bottom', sel ? 1500 : 0, () => openDetail(s.id));
   };
   // 줌 배율에 따른 격자 클러스터(라이브러리 없이). 화면 밖으로 나가도 흔들리지 않게 월드 픽셀로 묶는다.
   const groups = new Map();
@@ -680,7 +1014,7 @@ function drawMarkers(list) {
   list.forEach((s) => {
     if (s.y == null || s.c === 'a') return;
     if (!cellMin) { singles.push(s); return; }
-    const p = S.map.project([s.y, s.x], zoom);
+    const p = projectAt(s.y, s.x, zoom);
     const k = Math.floor(p.x / cellMin) + ':' + Math.floor(p.y / cellMin);
     let g = groups.get(k);
     if (!g) { g = { y: 0, x: 0, n: 0, items: [] }; groups.set(k, g); }
@@ -692,18 +1026,24 @@ function drawMarkers(list) {
     const lat = g.y / g.n, lng = g.x / g.n;
     const size = g.n >= 100 ? 46 : (g.n >= 20 ? 40 : 34);
     const html = `<div class="mkcl" style="width:${size}px;height:${size}px;font-size:${g.n >= 100 ? 11 : 12}px">${g.n}</div>`;
-    const icon = L.divIcon({ className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2], html });
-    put('cl:' + k, [lat, lng], icon, 600, () => { S.map.setView([lat, lng], Math.min(zoom + 1, 18)); }, html);
+    put('cl:' + k, [lng, lat], html, size, 'center', 600, () => { flyToPoint(lat, lng, Math.min(S.map.getZoom() + 1, 17)); });
   });
   Object.keys(S.markers).forEach((id) => {
-    if (!keep[id]) { S.map.removeLayer(S.markers[id]); delete S.markers[id]; }
+    if (!keep[id]) { try { S.markers[id].marker.remove(); } catch (e) {} delete S.markers[id]; }
   });
+}
+/* 클러스터를 눌렀을 때 그 자리로 한 단계 확대 */
+function flyToPoint(lat, lng, z) {
+  if (!S.map) return;
+  S.silentView = true;
+  try { S.map.easeTo({ center: [lng, lat], zoom: z, duration: 420, essential: true }); } finally { S.silentView = false; }
 }
 function bindMapResize() {
   let t = null;
   const again = () => {
     if (!S.map) return;
-    S.map.invalidateSize(false);
+    S.map.resize();
+    S.drawSig = '';                      // 크기가 바뀌면 마커 자리를 다시 계산한다
     if (S.radius) applyRadiusView(false);
     else if (S.geoCentered && S.myPos && !S.movedByUser) centerOnPoint(S.myPos.lat, S.myPos.lng, S.map.getZoom());
     drawMarkers(visibleStores());
@@ -712,19 +1052,18 @@ function bindMapResize() {
   window.addEventListener('orientationchange', () => { clearTimeout(t); t = setTimeout(again, 260); });
 }
 function fitView(list) {
-  if (!S.map) return;
-  const pts = list.filter((s) => s.y != null && s.c !== 'a').map((s) => [s.y, s.x]).slice(0, 400);
+  if (!S.map || !MAPK.ready) return;
+  const pts = list.filter((s) => s.y != null && s.c !== 'a').map((s) => [s.x, s.y]).slice(0, 400);
   if (!pts.length) return;
-  pts.push([S.center.lat, S.center.lng]);
+  pts.push([S.center.lng, S.center.lat]);
   const band = mapVisibleBand();
+  const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+  const pad = { top: Math.round(band.top + 12), bottom: Math.round(band.H - band.bottom + 12), left: 30, right: 30 };
+  let cam = null;
+  try { cam = S.map.cameraForBounds(bounds, { padding: pad, maxZoom: 15 }); } catch (e) {}
+  if (!cam) { const c = bounds.getCenter(); cam = { center: [c.lng, c.lat], zoom: 14 }; }
   S.silentView = true;
-  try {
-    S.map.fitBounds(L.latLngBounds(pts), {
-      paddingTopLeft: [30, Math.round(band.top + 12)],
-      paddingBottomRight: [30, Math.round(band.H - band.bottom + 12)],
-      maxZoom: 16, animate: false
-    });
-  } finally { S.silentView = false; }
+  try { S.map.jumpTo(cam); } finally { S.silentView = false; S.drawSig = ''; }
 }
 
 /* ── 렌더 ── */
@@ -759,7 +1098,7 @@ async function openDetail(id) {
   $('#detailPage').classList.add('open');
   $('#detailPage').setAttribute('aria-hidden', 'false');
   render();
-  if (S.map && s.y != null) S.map.setView([s.y, s.x], Math.max(S.map.getZoom(), 15));
+  if (S.map && s.y != null) mapJumpTo(s.y, s.x, Math.max(S.map.getZoom(), 14));
 }
 
 function renderDetail(s) {
@@ -837,7 +1176,7 @@ function renderDetail(s) {
   $('#detailGoRegion').onclick = () => {
     $('#detailPage').classList.remove('open');
     $('#detailPage').setAttribute('aria-hidden', 'true');
-    if (S.map && s.y != null) S.map.setView([s.y, s.x], 14);
+    if (S.map && s.y != null) mapJumpTo(s.y, s.x, 13);
   };
   bindGallery();
 }
@@ -1295,6 +1634,8 @@ function bindUI() {
     else locate(true);
   };
   $('#retryGeo').onclick = () => locate(true);
+  const tb = $('#themeBtn'); if (tb) tb.onclick = () => setMapTheme(!MAPS.dark);   // 야간 지도(기본 아님)
+  const tt = $('#tiltBtn'); if (tt) tt.onclick = () => setMap3D(!MAPS.threeD);     // 3D 기울이기(기본 아님)
 }
 
 /* ── 위치 ── */
@@ -1372,7 +1713,6 @@ function showLoadError(e) {
     + '</li>';
   const rb = $('#retryLoad');
   if (rb) rb.onclick = function () { rb.disabled = true; rb.textContent = '다시 여는 중…'; location.reload(); };
-  try { if (window.console && console.warn) console.warn('[커피값] 데이터를 읽지 못했습니다', m, cse); } catch (er) {}
 }
 
 /* ── 부트 ── */
@@ -1405,7 +1745,8 @@ async function boot() {
 
   buildChips(); bindUI();
   render();               // 목록을 먼저 그려 첫 화면을 띄운다
-  initMap();              // 지도(Leaflet)는 목록 뒤에 초기화 — 첫 렌더를 막지 않는다
+  restoreMapPrefs();      // 지도 테마(라이트/야간)·3D 선택 복원
+  initMap();              // 지도(MapLibre)는 목록 뒤에 초기화 — 첫 렌더를 막지 않는다
   drawMarkers(visibleStores());
   locate(false);
   // 전국 검색 인덱스는 첫 화면이 끝난 뒤 유휴 시간에 미리 받아 둔다(검색 첫 입력을 빠르게)

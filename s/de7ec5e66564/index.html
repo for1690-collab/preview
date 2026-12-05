@@ -16,14 +16,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="auth.css">
+<link rel="stylesheet" href="auth.css?v=080">
 <style>
 :root{
   --ink:#171310; --sub:#6E6558; --faint:#9B9285; --line:#EAE2D6;
   --bg:#FBF7F0; --card:#FFFFFF; --espresso:#5A3620; --accent:#D4553D;
   --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   --sheet-h:47vh;
+  --sheet-h-dyn:47vh;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
@@ -31,7 +31,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
   color:var(--ink);-webkit-font-smoothing:antialiased;overscroll-behavior:none}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
 input,select{font:inherit;color:inherit}
-#map{position:fixed;inset:0;z-index:0;background:#EFE9DE}
+#map{position:fixed;inset:0;z-index:0;background:#F2F4F3}
 
 /* ── 상단 바 ── */
 #topbar{position:fixed;left:0;right:0;top:0;z-index:30;padding:calc(var(--safe-t) + 8px) 12px 8px;
@@ -55,8 +55,11 @@ input,select{font:inherit;color:inherit}
 /* ── 지도 위 컨트롤 ── */
 #mapCtrls{position:fixed;right:12px;bottom:calc(var(--sheet-h) + 14px + var(--safe-b));z-index:20;
   display:flex;flex-direction:column;gap:8px;align-items:flex-end}
-.roundbtn{width:42px;height:42px;border-radius:50%;background:#fff;box-shadow:0 3px 14px rgba(60,40,20,.18);
-  display:grid;place-items:center;color:var(--espresso)}
+.roundbtn{width:44px;height:44px;border-radius:13px;background:#fff;box-shadow:0 4px 14px rgba(16,24,32,.14),0 0 0 1px rgba(16,24,32,.04);
+  display:grid;place-items:center;color:var(--ink);transition:background .16s,color .16s}
+.roundbtn.on{background:var(--ink);color:#fff}
+body.map-failed #themeBtn,body.map-failed #tiltBtn{display:none}
+.roundbtn:active{transform:scale(.96)}
 .roundbtn.busy{color:var(--accent)}
 #geobanner{position:fixed;left:12px;right:64px;bottom:calc(var(--sheet-h) + 14px + var(--safe-b));z-index:19;
   background:rgba(23,19,16,.9);color:#fff;border-radius:14px;padding:11px 12px;font-size:12.5px;line-height:1.45;
@@ -96,8 +99,22 @@ input,select{font:inherit;color:inherit}
 #summary .s1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #summary .s2{font-size:10.5px;color:#B3A896;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #summary b{color:var(--sub)}
-.leaflet-bottom.leaflet-right{bottom:calc(var(--sheet-h) + 4px + var(--safe-b))!important;z-index:400}
-.leaflet-control-attribution{background:rgba(255,255,255,.86)!important;border-radius:6px 0 0 0;padding:1px 5px!important}
+/* 아이폰 사파리 주소창 높이 변화에 시트가 흔들리지 않게(dvh 지원 시) */
+@supports (height:100dvh){ :root{--sheet-h-dyn:47dvh} body{--sheet-h:var(--sheet-h-dyn)} }
+/* 지도 엔진(MapLibre) 보정 · 지연 로드 동안에도 배경만 보이게 */
+.maplibregl-map{font:inherit;background:#F2F4F3}
+.maplibregl-canvas{outline:none}
+.mkw{overflow:visible}
+#mapNotice{position:fixed;left:50%;top:calc(var(--safe-t) + 74px);transform:translateX(-50%);z-index:19;
+  display:flex;align-items:center;gap:10px;max-width:84vw;background:rgba(255,255,255,.96);border-radius:14px;
+  padding:9px 12px;box-shadow:0 4px 18px rgba(16,24,32,.14);font-size:12px;font-weight:700;color:var(--sub);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#mapNotice[hidden]{display:none}
+#mapNotice button{flex:0 0 auto;height:30px;padding:0 12px;border-radius:9px;background:var(--ink);color:#fff;font-size:12px;font-weight:800}
+#mapCredits{position:fixed;left:10px;bottom:calc(var(--sheet-h) + 8px + var(--safe-b));z-index:18;
+  font-size:9px;line-height:1.55;color:#6E6558;background:rgba(255,255,255,.8);border-radius:6px;padding:1px 6px}
+#mapCredits a{color:inherit;text-decoration:none}
+body.map-dark #mapCredits{background:rgba(18,20,26,.62);color:#C7CDD6}
 
 #storeList{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 12px 16px;list-style:none;margin:0}
 .scard{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:var(--card);
@@ -244,10 +261,6 @@ body.adminopen #toast{bottom:calc(28px + var(--safe-b))}
   #mapCtrls{right:calc((100% - 640px)/2 + 12px)}
 }
 
-/* Leaflet 보정 */
-.leaflet-container{font:inherit;background:#EFE9DE}
-.leaflet-control-attribution{font-size:9px!important;background:rgba(255,255,255,.8)!important}
-.leaflet-control-zoom{display:none}
 .mk{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;transform:none;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);
   border:2.5px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.25)}
 .mk b{transform:none;font-size:8px;font-weight:900;letter-spacing:-.3px;line-height:1}
@@ -258,11 +271,11 @@ body.adminopen #toast{bottom:calc(28px + var(--safe-b))}
 .mk.mecoffee::after{content:"";position:absolute;inset:-6px;border-radius:50%;background:rgba(90,54,32,.18)}
 /* ── 내 위치(주인공): 파란 점 + 은은한 펄스 + '내 위치' 라벨 ── */
 .mecoffeedot{position:relative;width:22px;height:22px;pointer-events:none}
-.mecoffeedot .mecore{position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:#1D6FE0;border:3px solid #fff;box-shadow:0 2px 10px rgba(20,90,200,.55),0 0 0 2px rgba(29,111,224,.22)}
-.mecoffeedot .mehalo{position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:rgba(29,111,224,.40);animation:mepulse 2.6s ease-out infinite}
+.mecoffeedot .mecore{position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 2px 10px rgba(37,99,235,.45),0 0 0 2px rgba(37,99,235,.16)}
+.mecoffeedot .mehalo{position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:rgba(37,99,235,.34);animation:mepulse 2.6s ease-out infinite}
 @keyframes mepulse{0%{transform:scale(.9);opacity:.8}70%{transform:scale(3);opacity:0}100%{transform:scale(3);opacity:0}}
-.mecoffeedot .melabel{position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);background:#1D6FE0;color:#fff;font-size:11px;font-weight:900;letter-spacing:-.2px;line-height:1;padding:5px 9px;border-radius:999px;box-shadow:0 3px 10px rgba(20,70,170,.38);white-space:nowrap}
-.mecoffeedot .melabel::after{content:"";position:absolute;left:50%;bottom:-3.5px;width:8px;height:8px;margin-left:-4px;background:#1D6FE0;transform:rotate(45deg);border-radius:1px}
+.mecoffeedot .melabel{position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);background:rgba(255,255,255,.96);color:#1D4ED8;font-size:11px;font-weight:900;letter-spacing:-.2px;line-height:1;padding:5px 9px;border-radius:999px;box-shadow:0 3px 10px rgba(16,24,32,.18);white-space:nowrap}
+.mecoffeedot .melabel::after{content:"";position:absolute;left:50%;bottom:-3.5px;width:8px;height:8px;margin-left:-4px;background:rgba(255,255,255,.96);transform:rotate(45deg);border-radius:1px;box-shadow:2px 2px 4px rgba(16,24,32,.10)}
 path.meacc{stroke-dasharray:none}
 @media (prefers-reduced-motion:reduce){.mecoffeedot .mehalo{animation:none;opacity:.3}}
 /* ── 매장 마커(로고 원 + 가격 칩) ── */
@@ -270,9 +283,9 @@ path.meacc{stroke-dasharray:none}
 .mk2 .mkc{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;overflow:hidden;background:var(--bc,#999);color:var(--bi,#fff);font-size:11px;font-weight:900;letter-spacing:-.3px}
 .mk2 .mkc img{display:block;object-fit:contain}
 .mk2 .mkp{position:absolute;left:50%;bottom:calc(100% + 4px);transform:translateX(-50%);background:#fff;color:#2B211D;font-size:10.5px;font-weight:900;letter-spacing:-.2px;line-height:1;padding:3.5px 5.5px;border-radius:6px;box-shadow:0 1px 5px rgba(60,40,20,.28);white-space:nowrap}
-.mk2.sel{width:40px;height:40px;border-width:3px;box-shadow:0 4px 16px rgba(212,85,61,.45)}
+.mk2.sel{width:40px;height:40px;border-width:3px;box-shadow:0 4px 16px rgba(16,24,32,.30)}
 .mk2.sel .mkc{font-size:13px}
-.mk2.sel .mkp{background:#D4553D;color:#fff;font-size:11px;padding:4px 6px}
+.mk2.sel .mkp{background:#101820;color:#fff;font-size:11px;padding:4px 6px}
 .mkcl{display:grid;place-items:center;border-radius:999px;background:#5A3620;color:#fff;font-weight:900;border:2.5px solid #fff;box-shadow:0 3px 12px rgba(40,25,10,.35);letter-spacing:-.3px}
 .mk.cluster{width:auto;min-width:34px;height:26px;border-radius:13px;transform:none;padding:0 8px;font-size:11px;font-weight:900}
 .mk.cluster b{transform:none}
@@ -324,47 +337,93 @@ path.meacc{stroke-dasharray:none}
 </style>
 <script>
 /* 이미 로그인한 사람은 새로고침해도 게이트(로그인·로딩)를 한 프레임도 보지 않게 —
-   auth.js 가 토큰을 확인하기 전에 <html> 에 표시를 남긴다. auth.js 가 필요할 때 지운다. */
-try{ if (localStorage.getItem('cafegap.auth.tok.v1') || sessionStorage.getItem('cafegap.auth.tok.v1'))
-  document.documentElement.setAttribute('data-hastok', '1'); }catch(e){}
+   auth.js 가 토큰을 확인하기 전에 <html> 에 표시를 남긴다. auth.js 가 필요할 때 지운다.
+   처음 오는 사람은 로그인 화면이 잠깐 번쩍이지 않게 최초 접속 화면을 먼저 그린다. */
+try{
+  var __tok = localStorage.getItem('cafegap.auth.tok.v1') || sessionStorage.getItem('cafegap.auth.tok.v1');
+  if (__tok) document.documentElement.setAttribute('data-hastok', '1');
+  else if (localStorage.getItem('cafegap.welcome.v1') !== '1') document.documentElement.setAttribute('data-firstvisit', '1');
+}catch(e){}
 </script>
 <style>html[data-hastok="1"] body.gated #gate{display:none!important}</style>
 </head>
-<body class="gated">
+<body class="gated" data-gate-mode="login">
 
 <!-- ================================================================================
-     로그인 · 회원 가입 · 관리자 승인 (옥길점 매장 앱 v4.13.x 화면 그대로)
+     최초 접속 · 로그인 · 회원 가입 · 승인 대기 · 관리자 첫 설정 (A안 클린 라이트)
      · body.gated 상태에서는 앱이 보이지 않고, 로그인·승인 뒤에만 열린다.
      · 열쇠 없이는 배포본 enc/*.bin 이 풀리지 않는다(auth.js + secure-data.js).
+     · 이 안의 화면은 auth.js 가 그린다. 아래는 첫 페인트용 로그인 화면이다.
      ================================================================================ -->
-<div id="gate" role="dialog" aria-modal="true" aria-label="로그인">
-  <div class="gate-wrap">
-    <div class="gate-brand">
-      <div class="gate-mark"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9h2.2a2.6 2.6 0 0 1 0 5.2H16"/><path d="M7 4.5c.6-.6.6-1.4 0-2M10.5 4.5c.6-.6.6-1.4 0-2M14 4.5c.6-.6.6-1.4 0-2"/></svg></div>
-      <b>커피값</b>
-      <span>프랜차이즈 카페 가격 비교</span>
-    </div>
+<div id="gate" role="dialog" aria-modal="true" aria-label="커피값 시작하기">
+  <div class="gate-shell">
+    <header class="gate-hero">
+      <div class="gate-brandrow">
+        <div class="gate-mark"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9h2.2a2.6 2.6 0 0 1 0 5.2H16"/><path d="M7 4.5c.6-.6.6-1.4 0-2M10.5 4.5c.6-.6.6-1.4 0-2M14 4.5c.6-.6.6-1.4 0-2"/></svg></div>
+        <div class="bt"><b>커피값<em>COFFEE PRICE MAP</em></b></div>
+      </div>
+      <p class="gate-heroline">내 주변 카페, 한 잔 가격부터 비교하고 가요.</p>
+      <div class="gate-hpanel">
+        <p class="gate-hp-eyebrow">FRANCHISE CAFE PRICE</p>
+        <h1 class="gate-hp-title">내 주변 카페,<br>한 잔 <em>가격</em>부터<br>비교하고 가요.</h1>
+        <p class="gate-hp-lede">같은 브랜드라도 매장마다 가격이 다릅니다. 지금 있는 곳 주변 매장의 실제 판매가를 지도에서 바로 비교해 보세요.</p>
+        <ul class="gate-hp-feats">
+          <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></span>매장 단위 실제 가격</li>
+          <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h6"/></svg></span>거리순·가격순 정렬</li>
+          <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m9 4.5-5 2v13l5-2 6 2 5-2v-13l-5 2-6-2Z"/><path d="M9 4.5v13M15 6.5v13"/></svg></span>지역·브랜드로 좁혀 보기</li>
+        </ul>
+        <p class="gate-hp-foot">승인된 계정만 사용할 수 있습니다 · 가입은 관리자가 승인합니다</p>
+      </div>
+    </header>
 
-    <div class="gate-card" id="gateCard">
-      <div id="gateBody">
-        <div class="gate-h"><b>로그인</b><span>아이디와 비밀번호를 넣어 주세요</span></div>
-        <label class="gate-f"><span>아이디</span>
-          <input id="gId" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="아이디">
-        </label>
-        <label class="gate-f"><span>비밀번호</span>
-          <input id="gPw" type="password" autocomplete="current-password" placeholder="비밀번호">
-        </label>
-        <label class="gate-rem"><input id="gRem" type="checkbox" checked><span>이 기기에서 기억하기 (14일)</span></label>
-        <div class="gate-msg" id="gMsg"></div>
-        <button class="gate-btn" id="gLogin" type="button">로그인</button>
-        <div class="gate-links">
-          <button type="button" data-g="signup">회원 가입</button>
-          <button type="button" data-g="findpw">비밀번호를 잊었어요</button>
+    <main class="gate-main">
+      <div class="gate-card" id="gateCard">
+        <div id="gateBody">
+          <div class="gate-pre-welcome">
+            <p class="gate-eyebrow">FRANCHISE CAFE PRICE</p>
+            <h1 class="gate-title">내 주변 카페,<br>한 잔 <em>가격</em>부터<br>비교하고 가요.</h1>
+            <p class="gate-lede">같은 브랜드라도 매장마다 가격이 다릅니다. 지금 있는 곳 주변 매장의 실제 판매가를 지도에서 바로 비교해 보세요.</p>
+            <ul class="gate-feats">
+              <li><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></span><div><b>매장 단위 실제 가격</b><span>브랜드 평균이 아니라 그 매장의 가격으로</span></div></li>
+              <li><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h6"/></svg></span><div><b>거리순·가격순 정렬</b><span>지금 갈 곳을 바로 고를 수 있게</span></div></li>
+              <li><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="m9 4.5-5 2v13l5-2 6 2 5-2v-13l-5 2-6-2Z"/><path d="M9 4.5v13M15 6.5v13"/></svg></span><div><b>지역·브랜드로 좁혀 보기</b><span>전국 매장 중 내 주변부터</span></div></li>
+            </ul>
+            <button class="gate-btn" type="button" data-g="start">시작하기</button>
+            <button class="gate-btn ghost" type="button" data-g="signup">회원 가입</button>
+            <p class="gate-fine">승인된 계정만 사용할 수 있습니다 · 가입은 관리자가 승인합니다</p>
+          </div>
+          <div class="gate-pre-login">
+          <div class="gate-h"><b>로그인</b><span>아이디와 비밀번호로 들어가 주세요.</span></div>
+          <div class="gate-f">
+            <label for="gId">아이디</label>
+            <div class="gate-box">
+              <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/></svg></span>
+              <input id="gId" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="아이디" aria-required="true" aria-describedby="gIdErr">
+            </div>
+            <p class="gate-err" id="gIdErr" role="alert" hidden></p>
+          </div>
+          <div class="gate-f">
+            <label for="gPw">비밀번호</label>
+            <div class="gate-box">
+              <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.4"/><path d="M8.2 10.5V7.2a3.8 3.8 0 0 1 7.6 0v3.3"/></svg></span>
+              <input id="gPw" type="password" autocomplete="current-password" enterkeyhint="go" placeholder="비밀번호" aria-required="true" aria-describedby="gPwErr">
+              <button class="pw-tog" type="button" data-pw="gPw" aria-pressed="false" aria-label="비밀번호 보기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2.6 12S6.3 5.9 12 5.9 21.4 12 21.4 12 17.7 18.1 12 18.1 2.6 12 2.6 12Z"/><circle cx="12" cy="12" r="2.7"/></svg></button>
+            </div>
+            <p class="gate-err" id="gPwErr" role="alert" hidden></p>
+          </div>
+          <label class="gate-rem"><input id="gRem" type="checkbox" checked><span>이 기기에서 기억하기 <i>(14일)</i></span></label>
+          <div class="gate-msg" id="gMsg" role="alert" aria-live="assertive" hidden></div>
+          <button class="gate-btn" id="gLogin" type="button">로그인</button>
+          <div class="gate-links">
+            <button type="button" data-g="signup">회원 가입</button>
+            <span class="sep" aria-hidden="true"></span>
+            <button type="button" data-g="findpw">비밀번호를 잊었어요</button>
+          </div>
+          </div>
         </div>
       </div>
-    </div>
-
-    <div class="gate-foot">승인된 계정만 사용할 수 있습니다 · 가입은 관리자(동환 님)가 승인합니다</div>
+      <div class="gate-foot">승인된 계정만 사용할 수 있습니다 · 가입은 관리자가 승인합니다</div>
+    </main>
   </div>
 </div>
 
@@ -376,7 +435,7 @@ try{ if (localStorage.getItem('cafegap.auth.tok.v1') || sessionStorage.getItem('
       <path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9h2.2a2.6 2.6 0 0 1 0 5.2H16"/>
       <path d="M7 4.5c.6-.6.6-1.4 0-2M10.5 4.5c.6-.6.6-1.4 0-2M14 4.5c.6-.6.6-1.4 0-2"/>
     </svg>
-    <b>커피값</b><span class="ver">0.7.8</span>
+    <b>커피값</b><span class="ver">0.8.0</span>
   </div>
   <div id="locPill"><i class="dot"></i><span id="locText">위치 확인 중…</span></div>
   <button id="adminBtn" aria-label="관리자 모드">
@@ -385,10 +444,18 @@ try{ if (localStorage.getItem('cafegap.auth.tok.v1') || sessionStorage.getItem('
 </header>
 
 <div id="mapCtrls">
+  <button class="roundbtn" id="themeBtn" aria-label="야간 지도" aria-pressed="false" title="야간 지도">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.4 14.2A8.2 8.2 0 0 1 9.8 3.6a8.6 8.6 0 1 0 10.6 10.6Z"/></svg>
+  </button>
+  <button class="roundbtn" id="tiltBtn" aria-label="3D 지도" aria-pressed="false" title="3D 지도">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 20 7.6v8.8L12 20.8 4 16.4V7.6Z"/><path d="M4 7.6 12 12l8-4.4M12 12v8.8"/></svg>
+  </button>
   <button class="roundbtn" id="recenterBtn" aria-label="현재 위치로">
     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>
   </button>
 </div>
+<div id="mapNotice" hidden aria-live="polite"><span id="mapNoticeMsg">지도 준비 중…</span><button id="mapRetry" type="button" hidden>다시 시도</button></div>
+<div id="mapCredits"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a></div>
 <div id="geobanner" hidden>
   <div class="txt" id="geoMsg"></div>
   <button id="retryGeo">위치 다시 요청</button>
@@ -460,9 +527,8 @@ try{ if (localStorage.getItem('cafegap.auth.tok.v1') || sessionStorage.getItem('
 
 <div id="toast"></div>
 
-<script src="vendor/leaflet.js" defer></script>
-<script src="secure-data.js?v=078" defer></script>
-<script src="auth.js?v=078" defer></script>
-<script src="app.js?v=078" defer></script>
+<script src="secure-data.js?v=080" defer></script>
+<script src="auth.js?v=080" defer></script>
+<script src="app.js?v=080" defer></script>
 </body>
 </html>

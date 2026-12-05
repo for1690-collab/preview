@@ -1,84 +1,335 @@
 /* ================================================================================
-   커피값 — 로그인 · 직원 가입 · 관리자 승인 화면
-   옥길점 매장 앱(v4.13.x)의 잠금 화면 CSS를 그대로 옮겼다(색·간격·문구·순서 유지).
+   커피값 — 최초 접속 · 로그인 · 회원가입 · 승인 대기 · 관리자 첫 설정
+   디자인: A안 '클린 라이트' (design-mockups/a-clean-light.html · screenshots/design-a-login.png)
+     · 흰 바탕 + 딥그린 브랜드 띠 + 민트 포인트. 정보가 또렷하고 과장 없는 톤.
+     · 강조색은 아래 #gate 의 변수 한 곳(--g-accent)에서 바꾸면 전체에 반영된다.
+   실사용 기준
+     · 아이폰 사파리 390×844: 입력 글꼴 16px(iOS 확대 방지), 버튼 최소 44px, 키보드가 올라오면
+       포커스한 칸이 가운데로 오도록 auth.js 가 스크롤한다(--gkb: 키보드 높이 보정).
+     · 웹폰트·이미지 없이 시스템 글꼴과 인라인 SVG 만 쓴다(첫 화면 가볍게).
    ================================================================================ */
 body.gated{overflow:hidden}
-#gate{position:fixed;inset:0;z-index:9000;display:none;background:
-  radial-gradient(120% 80% at 50% -10%, #FFE3E9 0%, #FFF6F2 46%, #FAFAFA 100%);
-  overflow-y:auto;-webkit-overflow-scrolling:touch}
-body.gated #gate{display:block}
-.gate-wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  padding:calc(14px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));gap:10px}
-.gate-brand{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
-.gate-mark{width:44px;height:44px;border-radius:14px;background:#C4475C;color:#fff;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 8px 18px rgba(196,71,92,.26);margin-bottom:2px}
-.gate-mark svg{width:22px;height:22px}
-.gate-brand b{font-size:17px;letter-spacing:-.5px;color:#2B211D;font-weight:900;line-height:1.25}
-.gate-brand span{font-size:11px;color:#9A8A82;font-weight:700;letter-spacing:.2px}
-.gate-card{width:100%;max-width:380px;background:#fff;border-radius:18px;padding:16px 16px 14px;
-  box-shadow:0 14px 30px rgba(60,32,24,.10),0 2px 5px rgba(60,32,24,.05);border:1px solid rgba(60,32,24,.05)}
-.gate-h b{display:block;font-size:15.5px;font-weight:900;color:#2B211D;letter-spacing:-.3px}
-.gate-h span{display:block;margin-top:2px;font-size:11.5px;color:#9A8A82;line-height:1.45;word-break:keep-all}
-.gate-f{display:block;margin-top:9px}
-.gate-f>span{display:block;font-size:11.5px;font-weight:800;color:#8A7770;margin-bottom:4px;letter-spacing:-.1px}
-.gate-f input{width:100%;height:44px;border:1.5px solid #EDE3DE;border-radius:12px;background:#FDFBFA;padding:0 12px;
-  font-size:16px;color:#2B211D;font-weight:600;outline:none;-webkit-appearance:none}
-.gate-f input:focus{border-color:#C4475C;background:#fff;box-shadow:0 0 0 3px rgba(196,71,92,.10)}
-.gate-rem{display:flex;align-items:center;gap:7px;margin-top:9px;font-size:12px;color:#6B5B54;font-weight:700}
-.gate-rem input{width:17px;height:17px;accent-color:#C4475C}
-.gate-msg{min-height:15px;margin-top:5px;font-size:12px;color:#C4475C;font-weight:700;line-height:1.4;word-break:keep-all}
-.gate-msg.ok{color:#2E7D5B}
-.gate-btn{width:100%;height:46px;margin-top:8px;border:0;border-radius:12px;background:#C4475C;color:#fff;
-  font-size:15.5px;font-weight:900;letter-spacing:-.2px;box-shadow:0 6px 14px rgba(196,71,92,.22)}
-.gate-btn:active{transform:translateY(1px)}
-.gate-btn[disabled]{opacity:.55;box-shadow:none}
-.gate-btn.sub{background:#F4EDE9;color:#6B5B54;box-shadow:none}
-.gate-links{display:flex;justify-content:center;gap:16px;margin-top:7px}
-.gate-links button{border:0;background:none;padding:4px 2px;font-size:12px;font-weight:800;color:#A08A80;text-decoration:underline;text-underline-offset:3px}
-.gate-back{border:0;background:none;padding:4px 0;margin-top:6px;font-size:12px;font-weight:800;color:#A08A80}
-.gate-note{margin-top:8px;padding:9px 11px;border-radius:11px;background:#FBF4F0;color:#7A675F;font-size:11.5px;line-height:1.5;word-break:keep-all}
-.gate-note b{color:#C4475C}
-/* ── 가입 폼: 선택 항목·동의·동의서 시트 (2026-12-05) ── */
-.gate-f select{width:100%;height:44px;border:1.5px solid #EDE3DE;border-radius:12px;background:#FDFBFA;padding:0 10px;
-  font-size:16px;color:#2B211D;font-weight:600;outline:none;-webkit-appearance:none;appearance:none;
-  background-image:linear-gradient(45deg,transparent 50%,#B09A90 50%),linear-gradient(135deg,#B09A90 50%,transparent 50%);
-  background-position:calc(100% - 17px) 20px,calc(100% - 12px) 20px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
-.gate-f select:focus{border-color:#C4475C;background-color:#fff}
-.gate-opt{display:flex;align-items:baseline;gap:6px;margin-top:13px;padding-top:9px;border-top:1px dashed #F0E5DF}
-.gate-opt b{font-size:11.5px;font-weight:900;color:#8A7770;letter-spacing:-.1px}
-.gate-opt span{font-size:10.5px;color:#B3A29A;font-weight:700}
-.gate-chips{display:flex;flex-wrap:wrap;gap:5px}
-.gate-chips .chip{height:29px;padding:0 9px;border-radius:999px;border:1.5px solid #EDE3DE;background:#FDFBFA;
-  font-size:11.5px;font-weight:800;color:#8A7770;letter-spacing:-.2px}
-.gate-chips .chip.on{border-color:#C4475C;background:#FFF1F4;color:#B03A50}
-.gate-agree{margin-top:11px;padding:9px 10px 7px;border-radius:12px;background:#FBF6F4;border:1px solid #F0E5DF}
-.gate-chk{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12px;color:#4E403A;font-weight:700;line-height:1.35}
-.gate-chk input{width:18px;height:18px;accent-color:#C4475C;flex:0 0 auto}
-.gate-chk span{flex:1;word-break:keep-all}
-.gate-chk b{color:#C4475C;font-weight:900}
-.gate-link{border:0;background:none;padding:2px 1px;font-size:11.5px;font-weight:800;color:#8A7770;text-decoration:underline;text-underline-offset:2px;flex:0 0 auto}
-.gate-doc{max-height:52vh;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:8px;padding:2px 2px 0;font-size:11.5px;line-height:1.6;color:#5A4A43;word-break:keep-all}
-.gate-tbl{width:100%;border-collapse:collapse;margin:2px 0 8px;font-size:10.5px}
-.gate-tbl th{background:#FBF0F2;color:#8A4A56;font-weight:900;padding:5px 5px;border:1px solid #F0E0E4;text-align:left}
-.gate-tbl td{padding:5px 5px;border:1px solid #F0E0E4;color:#5A4A43;vertical-align:top}
-.gate-tbl td b{color:#C4475C}
-.gate-doc p{margin:0 0 5px}
-.gate-docfoot{margin-top:8px;padding-top:7px;border-top:1px dashed #EADFD9;color:#9A8A82;font-size:10.5px}
-@media (max-height:700px){
-  .gate-doc{max-height:46vh}
+
+#gate{
+  --g-ink:#101820;          /* 본문 글자 (흰 바탕 17.9:1) */
+  --g-sub:#5B6873;          /* 보조 글자 (5.7:1) */
+  --g-mute:#6B7885;         /* 작은 안내 (4.5:1) */
+  --g-line:#E3E9EE;         /* 입력 테두리 */
+  --g-line2:#EEF2F5;        /* 구분선 */
+  --g-soft:#F5F8F7;         /* 옅은 바탕 */
+  --g-accent:#0B7A58;       /* 버튼·링크 (흰 글자 5.3:1) */
+  --g-accent-2:#0E9D6E;     /* 포인트 아이콘·강조 */
+  --g-tint:#E6F6EF;         /* 민트 옅은 바탕 */
+  --g-deep:#0B3B2E;         /* 브랜드 띠 */
+  --g-danger:#B3261E;       /* 오류 (6.5:1) */
+  --g-danger-bg:#FEF3F2;
+  --g-gkb:0px;
+  position:fixed;inset:0;z-index:9000;display:none;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  background:#F4F8F6;color:var(--g-ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;overscroll-behavior:contain;
 }
-.gate-temp{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:11px;background:#FFF3F5;border:1px dashed #E8A9B6;margin-top:8px}
-.gate-temp code{flex:1;font-family:ui-monospace,Menlo,monospace;font-size:18px;letter-spacing:2px;font-weight:900;color:#B03A50}
-.gate-foot{font-size:10.5px;color:#B3A29A;font-weight:700;text-align:center;line-height:1.5;word-break:keep-all}
-.gate-load{display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 0 2px}
-.gate-spin{width:24px;height:24px;border-radius:50%;border:3px solid #F3DCE1;border-top-color:#C4475C;animation:gspin .9s linear infinite}
+body.gated #gate{display:block}
+#gate *{box-sizing:border-box}
+#gate button{font-family:inherit;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#gate button:focus-visible{outline:2px solid var(--g-accent);outline-offset:2px}
+.gate-box select:focus-visible{outline:none}
+
+.gate-shell{min-height:100%;width:100%;max-width:560px;margin:0 auto;display:flex;flex-direction:column}
+
+/* ── 딥그린 브랜드 띠 ─────────────────────────────────────────── */
+.gate-hero{position:relative;overflow:hidden;color:#fff;
+  background:linear-gradient(158deg,#0B3B2E 0%,#0D4E3D 52%,#0E6B4F 115%);
+  padding:calc(16px + env(safe-area-inset-top)) 20px 44px}
+.gate-hero::after{content:"";position:absolute;right:-90px;bottom:-130px;width:280px;height:280px;border-radius:50%;
+  background:radial-gradient(circle at 30% 30%,rgba(255,255,255,.15),rgba(255,255,255,0) 62%);pointer-events:none}
+.gate-brandrow{position:relative;z-index:1;display:flex;align-items:center;gap:10px}
+.gate-mark{width:38px;height:38px;flex:0 0 38px;border-radius:12px;display:grid;place-items:center;
+  background:rgba(255,255,255,.13);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+.gate-mark svg{width:21px;height:21px}
+.gate-brandrow .bt{min-width:0}
+.gate-brandrow b{display:block;font-size:17px;font-weight:800;letter-spacing:-.4px;line-height:1.15}
+.gate-brandrow b em{display:block;font-style:normal;font-size:9px;font-weight:600;letter-spacing:1.35px;
+  color:rgba(255,255,255,.72);margin-top:3px}
+.gate-heroline{position:relative;z-index:1;margin:13px 0 0;font-size:12.5px;line-height:1.55;font-weight:600;
+  letter-spacing:-.1px;color:rgba(255,255,255,.8);word-break:keep-all;max-width:320px}
+
+/* ── 카드 · 본문 ─────────────────────────────────────────────── */
+.gate-main{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;margin-top:-26px;
+  padding:0 14px calc(18px + env(safe-area-inset-bottom) + var(--g-gkb))}
+.gate-card{background:#fff;border:1px solid rgba(16,24,32,.045);border-radius:20px;padding:20px 17px 18px;
+  box-shadow:0 14px 34px rgba(11,59,46,.10),0 2px 6px rgba(11,59,46,.05)}
+.gate-foot{margin-top:14px;text-align:center;font-size:10.5px;line-height:1.55;font-weight:500;
+  color:var(--g-mute);word-break:keep-all;padding:0 6px}
+
+/* ── 제목 ────────────────────────────────────────────────────── */
+.gate-h b{display:block;font-size:21px;line-height:1.28;font-weight:800;letter-spacing:-.7px;color:var(--g-ink)}
+.gate-h span{display:block;margin-top:5px;font-size:12.5px;line-height:1.55;font-weight:500;
+  color:var(--g-sub);word-break:keep-all}
+
+/* ── 입력 ────────────────────────────────────────────────────── */
+.gate-f{margin-top:15px}
+.gate-f>label,.gate-fh>label{display:block;font-size:12px;font-weight:700;color:var(--g-sub);
+  letter-spacing:-.1px;margin-bottom:6px}
+.gate-fh{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.gate-box{display:flex;align-items:center;gap:9px;height:50px;padding:0 4px 0 13px;
+  border:1.4px solid var(--g-line);border-radius:13px;background:#FBFCFC;
+  transition:border-color .14s,box-shadow .14s,background .14s}
+.gate-box>.ic{width:17px;height:17px;flex:0 0 17px;color:#98A5B1}
+.gate-box input{flex:1;min-width:0;height:100%;border:0;background:none;outline:none;padding:0;
+  font-family:inherit;font-size:16px;font-weight:600;letter-spacing:-.2px;color:var(--g-ink);
+  -webkit-appearance:none;appearance:none;border-radius:0}.gate-box input::placeholder{color:#667380;font-weight:500;letter-spacing:-.1px}
+.gate-box:focus-within{border-color:var(--g-accent-2);background:#fff;box-shadow:0 0 0 3.5px rgba(14,157,110,.12)}
+.gate-box.err{border-color:var(--g-danger);background:#FFFCFC}
+.gate-box.err:focus-within{box-shadow:0 0 0 3.5px rgba(179,38,30,.10)}
+.gate-box.sel{padding-right:12px}
+.gate-box.sel select{flex:1;min-width:0;height:100%;border:0;background:none;outline:none;padding:0;
+  font-family:inherit;font-size:16px;font-weight:600;color:var(--g-ink);-webkit-appearance:none;appearance:none}
+.gate-box.sel select:invalid,.gate-box.sel select option[value=""]{color:#8593A0}
+.gate-box.sel .chev{width:15px;height:15px;flex:0 0 15px;color:#98A5B1;pointer-events:none}
+.pw-tog{width:44px;height:44px;flex:0 0 44px;border-radius:10px;background:none;padding:0;display:grid;place-items:center;color:#8593A0}
+.pw-tog svg{width:19px;height:19px}
+.pw-tog.on{color:var(--g-accent)}
+.pw-tog:active{background:var(--g-soft)}
+.gate-help{margin:6px 2px 0;font-size:11px;line-height:1.5;font-weight:500;color:var(--g-mute);word-break:keep-all}
+.gate-err{margin:6px 2px 0;font-size:11.5px;line-height:1.45;font-weight:600;color:var(--g-danger);word-break:keep-all}
+.gate-err[hidden],.gate-help[hidden],.gate-strength[hidden],.gate-msg[hidden]{display:none}
+
+/* 비밀번호 강도 */
+.gate-strength{display:flex;align-items:center;gap:4px;margin:8px 2px 0}
+.gate-strength i{height:4px;flex:1;border-radius:2px;background:var(--g-line);transition:background .15s}
+.gate-strength b{margin-left:4px;min-width:28px;text-align:right;font-size:10.5px;font-weight:700;color:var(--g-mute)}
+.gate-strength.s1 i:nth-child(1){background:#C77A22}
+.gate-strength.s1 b{color:#A85F11}
+.gate-strength.s2 i:nth-child(-n+2){background:var(--g-accent-2)}
+.gate-strength.s3 i:nth-child(-n+3){background:var(--g-accent)}
+.gate-strength.s2 b,.gate-strength.s3 b{color:var(--g-accent)}
+
+/* 기억하기 */
+.gate-rem{display:flex;align-items:center;gap:9px;margin-top:12px;min-height:44px;
+  font-size:12.5px;font-weight:600;color:var(--g-sub);cursor:pointer}
+.gate-rem input{width:20px;height:20px;flex:0 0 20px;accent-color:var(--g-accent);margin:0}
+.gate-rem i{font-style:normal;color:var(--g-mute);font-weight:500}
+
+/* 알림(폼 단위) */
+.gate-msg{display:none;margin-top:14px;padding:10px 12px;border-radius:11px;gap:9px;align-items:flex-start;
+  background:var(--g-danger-bg);border:1px solid #F6DAD7;color:var(--g-danger);
+  font-size:12px;line-height:1.5;font-weight:600;word-break:keep-all}
+.gate-msg:not(:empty){display:flex}
+.gate-msg.ok{background:var(--g-tint);border-color:#C8EBDD;color:var(--g-accent)}
+.gate-msg .t{flex:1;min-width:0}
+.gate-msg-retry{flex:0 0 auto;align-self:center;min-height:44px;padding:0 12px;border-radius:9px;background:#fff;
+  font-size:11.5px;font-weight:800;color:var(--g-danger);box-shadow:inset 0 0 0 1px #F0CFCB}
+
+/* ── 버튼 · 링크 ─────────────────────────────────────────────── */
+.gate-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;padding:0 14px;
+  margin-top:16px;border-radius:13px;background:var(--g-accent);color:#fff;
+  font-size:16px;font-weight:800;letter-spacing:-.2px;box-shadow:0 8px 18px rgba(11,122,88,.20);
+  transition:transform .12s,opacity .12s}
+.gate-btn:active{transform:translateY(1px)}
+.gate-btn[disabled]{opacity:.62;box-shadow:none}
+.gate-btn.ghost{background:#fff;color:var(--g-accent);box-shadow:inset 0 0 0 1.4px #CFE9DE;margin-top:8px}
+.gate-btn.sub{background:var(--g-soft);color:var(--g-sub);box-shadow:none}
+.gate-links{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:6px}
+.gate-links button{min-height:44px;padding:0 8px;background:none;font-size:13px;font-weight:700;color:var(--g-sub);
+  text-decoration:underline;text-underline-offset:3px;text-decoration-color:#C3CFD6}
+.gate-links .sep{width:1px;height:12px;background:var(--g-line)}
+.gate-back{display:inline-flex;align-items:center;gap:5px;min-height:44px;margin:2px 0 0;padding:0 4px;background:none;
+  font-size:12.5px;font-weight:700;color:var(--g-sub)}
+.gate-back svg{width:14px;height:14px}
+
+/* ── 안내 박스 ───────────────────────────────────────────────── */
+.gate-note{margin-top:14px;padding:11px 12px;border:1px solid var(--g-line2);border-radius:12px;
+  background:var(--g-soft);color:var(--g-sub);font-size:11.5px;line-height:1.6;font-weight:500;word-break:keep-all}
+.gate-note b{color:var(--g-accent);font-weight:800}
+.gate-note.top{margin:14px 0 0}
+
+/* ── 구역 나눔 ───────────────────────────────────────────────── */
+.gate-sec{display:flex;align-items:baseline;gap:7px;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--g-line2)}
+.gate-sec b{font-size:12px;font-weight:800;color:var(--g-ink);letter-spacing:-.1px}
+.gate-sec span{font-size:11px;font-weight:500;color:var(--g-mute)}
+
+/* ── 관심 브랜드 칩 ──────────────────────────────────────────── */
+.gate-chipcount{font-size:11px;font-weight:700;color:var(--g-mute);font-variant-numeric:tabular-nums}
+.gate-chips{display:flex;flex-wrap:wrap;gap:8px 6px}
+.gate-chips .chip{height:44px;padding:0 14px;border-radius:999px;border:1.3px solid var(--g-line);
+  background:#FBFCFC;font-size:12px;font-weight:700;color:var(--g-sub);letter-spacing:-.2px;transition:.12s}
+.gate-chips .chip.on{border-color:var(--g-accent);background:var(--g-tint);color:var(--g-accent);font-weight:800}
+.gate-chips .chip:active{transform:scale(.97)}
+
+/* ── 약관 동의 ───────────────────────────────────────────────── */
+.gate-agree{margin-top:20px;border:1px solid var(--g-line);border-radius:13px;overflow:hidden;background:#fff}
+.gate-agree-h{display:flex;align-items:baseline;gap:7px;padding:11px 13px;background:var(--g-soft);
+  border-bottom:1px solid var(--g-line2)}
+.gate-agree-h b{font-size:12.5px;font-weight:800;color:var(--g-ink);letter-spacing:-.1px}
+.gate-agree-h span{font-size:10.5px;font-weight:600;color:var(--g-mute)}
+.gate-agree.err{border-color:#E7BDB8;box-shadow:0 0 0 3px rgba(179,38,30,.08)}
+.gate-agree.err .gate-agree-h{background:var(--g-danger-bg);border-bottom-color:#F6DAD7}
+.gate-agree.err .gate-agree-h b{color:var(--g-danger)}
+.gate-chkrow{display:flex;align-items:center;gap:4px;padding-right:10px}
+.gate-chkrow+.gate-chkrow{border-top:1px solid var(--g-line2)}
+.gate-chk{flex:1;min-width:0;display:flex;align-items:center;gap:9px;min-height:50px;padding:6px 0 6px 13px;
+  font-size:12px;line-height:1.45;font-weight:600;color:var(--g-sub);cursor:pointer}
+.gate-chk input{width:20px;height:20px;flex:0 0 20px;accent-color:var(--g-accent);margin:0}
+.gate-chk span{flex:1;min-width:0;word-break:keep-all}
+.gate-chk b{color:var(--g-accent);font-weight:800}
+.gate-chk b.opt{color:var(--g-mute)}
+.gate-link{flex:0 0 auto;height:44px;padding:0 7px;background:none;font-size:11.5px;font-weight:700;color:var(--g-sub);
+  text-decoration:underline;text-underline-offset:3px;text-decoration-color:#C3CFD6}
+
+/* ── 승인 대기 · 단계 ────────────────────────────────────────── */
+.gate-status{display:flex;flex-direction:column;align-items:center;text-align:center;padding:4px 0 0}
+.gate-status .ic{width:56px;height:56px;border-radius:18px;background:var(--g-tint);color:var(--g-accent);
+  display:grid;place-items:center;margin-bottom:13px}
+.gate-status .ic svg{width:26px;height:26px}
+.gate-status b{font-size:17px;line-height:1.3;font-weight:800;letter-spacing:-.4px}
+.gate-status p{margin:6px 0 0;font-size:12.5px;line-height:1.55;font-weight:500;color:var(--g-sub);word-break:keep-all}
+.gate-steps{list-style:none;margin:20px 0 0;padding:0}
+.gate-steps li{position:relative;display:flex;gap:11px;padding:0 0 16px}
+.gate-steps li:last-child{padding-bottom:0}
+.gate-steps li::before{content:"";position:absolute;left:11px;top:26px;bottom:2px;width:1.5px;background:var(--g-line)}
+.gate-steps li:last-child::before{display:none}
+.gate-steps .n{position:relative;z-index:1;width:24px;height:24px;flex:0 0 24px;border-radius:50%;
+  border:1.3px solid var(--g-line);background:var(--g-soft);color:var(--g-mute);
+  display:grid;place-items:center;font-size:11px;font-weight:800}
+.gate-steps .n svg{width:13px;height:13px}
+.gate-steps .tx{flex:1;min-width:0;padding-top:1px}
+.gate-steps .tx b{display:block;font-size:13px;font-weight:800;letter-spacing:-.2px;color:var(--g-ink)}
+.gate-steps .tx span{display:block;margin-top:2px;font-size:11.5px;line-height:1.5;font-weight:500;color:var(--g-mute)}
+.gate-steps li.done .n{background:var(--g-accent);border-color:var(--g-accent);color:#fff}
+.gate-steps li.now .n{background:#fff;border-color:var(--g-accent);color:var(--g-accent);
+  box-shadow:0 0 0 4px rgba(14,157,110,.12)}
+.gate-steps li.now .tx b{color:var(--g-accent)}
+.gate-idline{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:6px 10px;border-radius:999px;
+  background:var(--g-soft);border:1px solid var(--g-line2);font-size:11.5px;font-weight:700;color:var(--g-sub)}
+.gate-idline code{font-family:ui-monospace,Menlo,monospace;font-size:12px;font-weight:800;color:var(--g-ink)}
+
+/* ── 최초 접속(웰컴) ─────────────────────────────────────────── */
+body[data-gate-mode="welcome"] .gate-heroline,
+body[data-gate-mode="welcome"] .gate-foot{display:none}
+/* 첫 페인트: 첫 방문이면 로그인 대신 최초 접속 화면을 바로 보여 준다(auth.js 가 오기 전) */
+.gate-pre-welcome{display:none}
+html[data-firstvisit] .gate-pre-welcome{display:block}
+html[data-firstvisit] .gate-pre-login{display:none}
+html[data-firstvisit] .gate-heroline,
+html[data-firstvisit] .gate-foot{display:none}
+.gate-eyebrow{margin:0;font-size:10px;font-weight:800;letter-spacing:1.7px;color:var(--g-accent-2)}
+.gate-title{margin:10px 0 0;font-size:28px;line-height:1.28;font-weight:800;letter-spacing:-1.3px;
+  color:var(--g-ink);word-break:keep-all}
+.gate-title em{font-style:normal;color:var(--g-accent-2)}
+.gate-lede{margin:12px 0 0;font-size:13px;line-height:1.65;font-weight:500;letter-spacing:-.1px;
+  color:var(--g-sub);word-break:keep-all}
+.gate-feats{list-style:none;margin:20px 0 0;padding:0;display:flex;flex-direction:column;gap:14px}
+.gate-feats li{display:flex;gap:11px;align-items:flex-start}
+.gate-feats .ic{width:34px;height:34px;flex:0 0 34px;border-radius:10px;background:var(--g-tint);color:var(--g-accent);
+  display:grid;place-items:center}
+.gate-feats .ic svg{width:17px;height:17px}
+.gate-feats b{display:block;font-size:13px;font-weight:800;letter-spacing:-.2px;color:var(--g-ink)}
+.gate-feats span{display:block;margin-top:2px;font-size:11.5px;line-height:1.5;font-weight:500;color:var(--g-mute)}
+.gate-fine{margin:14px 2px 0;text-align:center;font-size:10.5px;line-height:1.55;font-weight:500;
+  color:var(--g-mute);word-break:keep-all}
+
+/* ── 동의서 시트 ─────────────────────────────────────────────── */
+.gate-sheet{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;justify-content:flex-end}
+.gate-sheet[hidden]{display:none}
+.gate-sheet-bd{position:absolute;inset:0;background:rgba(8,26,20,.46);opacity:0;transition:opacity .2s}
+.gate-sheet.open .gate-sheet-bd{opacity:1}
+.gate-sheet-in{position:relative;display:flex;flex-direction:column;max-height:86vh;
+  padding:18px 18px calc(16px + env(safe-area-inset-bottom));background:#fff;border-radius:22px 22px 0 0;
+  box-shadow:0 -10px 30px rgba(11,59,46,.18);transform:translateY(102%);
+  transition:transform .24s cubic-bezier(.2,.8,.2,1)}
+.gate-sheet.open .gate-sheet-in{transform:none}
+.gate-sheet-head{flex:0 0 auto;display:flex;align-items:flex-start;gap:10px}
+.gate-sheet-head b{display:block;font-size:16px;font-weight:800;letter-spacing:-.4px;color:var(--g-ink)}
+.gate-sheet-head span{display:block;margin-top:3px;font-size:11.5px;line-height:1.5;font-weight:500;color:var(--g-mute)}
+.gate-x{width:44px;height:44px;flex:0 0 44px;margin:-9px -9px 0 auto;border-radius:12px;background:none;padding:0;
+  display:grid;place-items:center;color:var(--g-sub)}
+.gate-x svg{width:19px;height:19px}
+.gate-x:active{background:var(--g-soft)}
+.gate-sheet-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:12px;
+  font-size:12px;line-height:1.65;color:#3E4A54;word-break:keep-all}
+.gate-sheet-in .gate-btn{margin-top:14px;flex:0 0 auto}
+.gate-tbl{width:100%;border-collapse:separate;border-spacing:0;margin:0 0 11px;font-size:10.5px;
+  border:1px solid var(--g-line);border-radius:10px;overflow:hidden}
+.gate-tbl th{padding:7px;background:var(--g-tint);color:var(--g-accent);font-weight:800;text-align:left;
+  border-bottom:1px solid #CFECDF}
+.gate-tbl td{padding:7px;border-top:1px solid var(--g-line2);vertical-align:top;color:#3E4A54}
+.gate-tbl td b{color:var(--g-accent)}
+.gate-doc p{margin:0 0 7px}
+.gate-docfoot{margin-top:10px;padding-top:8px;border-top:1px dashed var(--g-line);color:var(--g-mute);font-size:10.5px}
+
+/* ── 로딩(구조를 먼저 보여 주는 스켈레톤) ────────────────────── */
+.gate-skel{display:flex;flex-direction:column}
+.gate-sk{border-radius:7px;background:linear-gradient(90deg,#EDF2F0 25%,#F7FAF9 37%,#EDF2F0 63%);
+  background-size:400% 100%;animation:gsh 1.4s ease infinite}
+.gate-sk.h1{height:22px;width:38%}
+.gate-sk.h2{height:12px;width:60%;margin-top:9px}
+.gate-sk.lb{height:12px;width:52px;margin-top:20px}
+.gate-sk.f{height:50px;border-radius:13px;margin-top:8px}
+.gate-sk.b{height:52px;border-radius:13px;margin-top:18px}
+.gate-skel .cap{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:8px;
+  font-size:11.5px;font-weight:600;color:var(--g-mute)}
+.gate-skel .gate-spin.dark{border-color:rgba(11,122,88,.22);border-top-color:var(--g-accent)}
+@keyframes gsh{0%{background-position:100% 0}100%{background-position:0 0}}
+.gate-spin{width:18px;height:18px;flex:0 0 18px;border-radius:50%;border:2px solid rgba(255,255,255,.38);
+  border-top-color:#fff;animation:gspin .8s linear infinite;display:inline-block}
 @keyframes gspin{to{transform:rotate(360deg)}}
-@media (max-height:700px){
-  .gate-brand span,.gate-foot{display:none}
-  .gate-wrap{gap:8px;padding-top:calc(8px + env(safe-area-inset-top))}
+
+@media (max-width:360px){
+  .gate-card{padding:18px 14px 16px}
+  .gate-title{font-size:25px}
+}
+@media (max-height:640px) and (max-width:859px){
+  .gate-hero{padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:36px}
+  .gate-heroline{display:none}
 }
 
-/* ── 직원 관리(관리자 승인 화면) — 매장 앱 카드와 같은 결 ── */
+/* 넓은 화면(iPad·데스크톱): 목업처럼 브랜드 패널 + 폼 2단 */
+.gate-hpanel{display:none}
+@media (min-width:860px){
+  #gate{background:radial-gradient(120% 90% at 88% 0%,#E9F3EE 0%,#F4F8F6 58%,#F7FAF9 100%)}
+  .gate-shell{max-width:1040px;flex-direction:row;align-items:stretch}
+  .gate-hero{flex:0 0 40%;display:flex;flex-direction:column;padding:52px 44px}
+  .gate-hero::after{width:430px;height:430px;right:-150px;bottom:-170px}
+  .gate-heroline{display:none}
+  .gate-mark{width:42px;height:42px;flex-basis:42px;border-radius:13px}
+  .gate-mark svg{width:23px;height:23px}
+  .gate-brandrow b{font-size:19px}
+  .gate-hpanel{display:flex;flex-direction:column;flex:1;margin-top:52px;position:relative;z-index:1}
+  .gate-hp-eyebrow{margin:0;font-size:10.5px;font-weight:800;letter-spacing:1.7px;color:#8FE3C4}
+  .gate-hp-title{margin:14px 0 0;font-size:33px;line-height:1.3;letter-spacing:-1.4px;font-weight:800;color:#fff}
+  .gate-hp-title em{font-style:normal;color:#9BEBCB}
+  .gate-hp-lede{margin:18px 0 0;font-size:13px;line-height:1.75;font-weight:500;color:rgba(255,255,255,.82);word-break:keep-all;max-width:300px}
+  .gate-hp-feats{list-style:none;margin:32px 0 0;padding:0;display:flex;flex-direction:column;gap:14px}
+  .gate-hp-feats li{display:flex;align-items:center;gap:11px;font-size:12.5px;font-weight:600;color:rgba(255,255,255,.9)}
+  .gate-hp-feats .ic{width:26px;height:26px;flex:0 0 26px;border-radius:8px;background:rgba(255,255,255,.13);
+    display:grid;place-items:center;color:#9BEBCB}
+  .gate-hp-feats .ic svg{width:14px;height:14px}
+  .gate-hp-foot{margin:auto 0 0;padding-top:24px;font-size:11px;font-weight:500;color:rgba(255,255,255,.72)}
+  .gate-main{flex:1;justify-content:center;margin-top:0;padding:48px 56px}
+  .gate-card{width:100%;max-width:404px;margin:0 auto;padding:24px 22px 22px}
+  .gate-foot,.gate-fine{display:none}
+  .gate-title{font-size:30px}
+  /* 웰컴: 왼쪽 패널이 소개를 맡고, 카드에는 시작 버튼만 */
+  body[data-gate-mode="welcome"] .gate-eyebrow,
+  body[data-gate-mode="welcome"] .gate-title,
+  body[data-gate-mode="welcome"] .gate-lede,
+  body[data-gate-mode="welcome"] .gate-feats{display:none}
+  body[data-gate-mode="welcome"] .gate-btn:first-of-type{margin-top:0}
+  html[data-firstvisit] .gate-pre-welcome .gate-eyebrow,
+  html[data-firstvisit] .gate-pre-welcome .gate-title,
+  html[data-firstvisit] .gate-pre-welcome .gate-lede,
+  html[data-firstvisit] .gate-pre-welcome .gate-feats{display:none}
+  html[data-firstvisit] .gate-pre-welcome .gate-btn:first-of-type{margin-top:0}
+}
+@media (prefers-reduced-motion:reduce){
+  #gate *,#gate *::before,#gate *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important}
+}
+
+/* ================================================================================
+   직원 관리(관리자 승인 화면) — 매장 앱 카드와 같은 결 (app.js 가 이 클래스를 쓴다)
+   ================================================================================ */
 .stf-card{background:#fff;border-radius:16px;padding:13px 14px;box-shadow:0 1px 3px rgba(60,40,20,.08);margin-top:12px}
 .stf-card h3{font-size:13px;font-weight:900;color:#2B211D;margin:0 0 6px;letter-spacing:-.2px}
 .stf-card .sub{font-size:11.5px;color:#9B9285;font-weight:700;margin-bottom:8px}
