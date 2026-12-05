@@ -1116,7 +1116,7 @@ function renderDetail(s) {
     else if (m.hot != null && m.ice != null) cell = `${won(m.hot)}<span class="temp">HOT</span><br>${won(m.ice)}<span class="temp">ICE</span>`;
     else if (m.ice != null) cell = `${won(m.ice)}<span class="temp">ICE</span>`;
     else cell = `${won(m.hot)}<span class="temp">HOT</span>`;
-    const mi = `assets/menu/${encodeURIComponent(s.b + '-' + m.key)}.webp?v=3`;
+    const mi = `assets/menu/${encodeURIComponent(s.b + '-' + m.key)}.webp?v=4`;
     return `<tr><td class="mimg"><img src="${mi}" width="44" height="44" alt="" loading="lazy" decoding="async"></td>
       <td class="mn">${esc(m.label)}</td><td class="pr${m.changed ? ' changed' : ''}">${cell}</td></tr>`;
   }).join('');
