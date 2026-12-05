@@ -685,9 +685,37 @@ function firstSymbolId() {
   } catch (e) { return undefined; }
 }
 /* 스타일을 새로 받았을 때: 한글 라벨 + 건물 처리(3D 는 압출, 2D 는 원래 평면) */
+function addDongLabels() {
+  try {
+    const m = S.map; if (!m || m.getLayer('donglabels')) return;
+    const st = m.getStyle() || {}; const srcs = Object.keys(st.sources || {});
+    if (!srcs.length) return;
+    const src = srcs.indexOf('openmaptiles') >= 0 ? 'openmaptiles' : srcs[0];
+    let font = ['Noto Sans Regular'];
+    const sym = (st.layers || []).find((l) => l.type === 'symbol' && l.layout && l.layout['text-font']);
+    if (sym) font = sym.layout['text-font'];
+    m.addLayer({
+      id: 'donglabels', type: 'symbol', source: src, 'source-layer': 'place', minzoom: 10,
+      filter: ['match', ['get', 'class'],
+        ['city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood', 'hamlet'], true, false],
+      layout: {
+        'text-field': ['coalesce', ['get', 'name:ko'], ['get', 'name']],
+        'text-font': font,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 10, 11, 13, 13, 16, 14],
+        'text-max-width': 8, 'text-padding': 2, 'text-allow-overlap': false
+      },
+      paint: {
+        'text-color': '#4B4238',
+        'text-halo-color': 'rgba(255,255,255,.95)', 'text-halo-width': 1.8
+      }
+    }, firstSymbolId());
+  } catch (e) {}
+}
+
 function decorateStyle() {
   if (!S.map || !MAPK.styleOk) return;
   koreanLabels();
+  addDongLabels();
   try {
     const m = S.map;
     if (m.getLayer('bld3d')) m.removeLayer('bld3d');
