@@ -1042,6 +1042,26 @@ function geoFallback() {
   $('#geoMsg').textContent = '현재 위치를 확인하지 못했습니다. 지역을 골라 보세요.';
 }
 
+/* ── 데이터를 열지 못했을 때: 원인을 화면에 남기고 다시 시도 버튼을 준다 ── */
+function showLoadError(e) {
+  let why = '서버에 연결하지 못했습니다.';
+  const cse = (window.CafeSecure && window.CafeSecure.lastError) ? window.CafeSecure.lastError() : '';
+  const m = String((e && e.message) || e || '');
+  if (m === 'HTTP 500' || cse) why = '데이터를 푸는 중 오류가 생겼습니다.';
+  if (m === 'HTTP 404') why = '데이터 파일을 찾지 못했습니다.';
+  if (/Failed to fetch|NetworkError|Load failed|네트워크/i.test(m)) why = '네트워크 연결을 확인해 주세요.';
+  window.__cafeLoadError = { message: m, secure: cse };
+  const box = $('#storeList');
+  if (!box) return;
+  box.innerHTML = '<li class="emptybox" style="line-height:1.7">데이터를 읽지 못했습니다.<br>'
+    + '<span style="font-size:12px;color:#9A8A82">' + esc(why) + '</span><br>'
+    + '<button id="retryLoad" type="button" style="margin-top:10px;padding:8px 18px;border:1px solid #E4D8D1;background:#fff;border-radius:999px;font-size:13px;color:#2B211D">다시 시도</button>'
+    + '</li>';
+  const rb = $('#retryLoad');
+  if (rb) rb.onclick = function () { rb.disabled = true; rb.textContent = '다시 여는 중…'; location.reload(); };
+  try { if (window.console && console.warn) console.warn('[커피값] 데이터를 읽지 못했습니다', m, cse); } catch (er) {}
+}
+
 /* ── 부트 ── */
 async function boot() {
   S.pin = store.get(CFG.keyPin, CFG.defaultPin) || CFG.defaultPin;
@@ -1054,9 +1074,10 @@ async function boot() {
   let idx;
   try {
     const r = await fetch(CFG.indexUrl, { cache: 'no-cache' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     idx = await r.json();
   } catch (e) {
-    $('#storeList').innerHTML = '<li class="emptybox">데이터를 읽지 못했습니다.</li>';
+    showLoadError(e);
     return;
   }
   S.timings.indexMs = Math.round(performance.now() - t0);
