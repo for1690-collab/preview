@@ -814,31 +814,6 @@ function addDetailLayers() {
                  'text-halo-width': 1.5 }
       }, firstSymbolId());
     });
-    if (false) {
-      m.addLayer({
-        id: 'poilabels', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 13.5,
-        filter: ['all', ['has', 'name'],
-          ['match', ['get', 'class'],
-            ['cafe', 'restaurant', 'fast_food', 'bar', 'pub', 'convenience', 'supermarket', 'greengrocer',
-             'bakery', 'butcher', 'school', 'college', 'university', 'kindergarten', 'hospital', 'clinic',
-             'pharmacy', 'bank', 'post', 'library', 'townhall', 'park', 'parking', 'fuel', 'lodging',
-             'sports_centre', 'clothes', 'electronics', 'hardware', 'laundry', 'bus', 'railway', 'subway',
-             'attraction', 'museum', 'theatre', 'cinema', 'fitness_centre', 'beauty', 'hairdresser',
-             'car_repair', 'car', 'bicycle', 'florist', 'gift', 'stationery', 'mobile_phone', 'optician',
-             'veterinary', 'dentist', 'doctors', 'social_facility', 'place_of_worship', 'government',
-             'police', 'fire_station', 'marketplace', 'department_store', 'variety_store', 'books',
-             'shoes', 'sports', 'toys', 'travel_agency', 'estate_agent', 'insurance', 'office'], true, false]],
-        layout: {
-          'text-field': ['coalesce', ['get', 'name:ko'], ['get', 'name']],
-          'text-font': font,
-          'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9.5, 16, 11, 18, 12.5],
-          'text-max-width': 9, 'text-padding': 1.5, 'text-allow-overlap': false
-        },
-        paint: { 'text-color': MAPS.dark ? '#9EAAB8' : '#7A7064',
-                 'text-halo-color': MAPS.dark ? 'rgba(20,24,30,.9)' : 'rgba(255,255,255,.95)',
-                 'text-halo-width': 1.5 }
-      }, firstSymbolId());
-    }
     if (!has('hnlabels') && m.getSource(src) && (m.getStyle().layers || []).some((l) => l['source-layer'] === 'housenumber')) {
       m.addLayer({
         id: 'hnlabels', type: 'symbol', source: src, 'source-layer': 'housenumber', minzoom: 17,
