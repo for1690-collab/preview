@@ -369,7 +369,7 @@ body.navigating #mapCredits{bottom:calc(10px + var(--safe-b));opacity:.72}
 body.navigating #toast{bottom:calc(92px + var(--safe-b))}
 body.navigating #geobanner{display:none}
 
-#navHud{position:fixed;left:10px;right:10px;top:calc(var(--safe-t) + 8px);z-index:45;border-radius:22px;
+#navHud{position:fixed;left:10px;right:10px;max-width:540px;margin:0 auto;top:calc(var(--safe-t) + 8px);z-index:45;border-radius:22px;
   padding:13px 13px 11px;color:#fff;transform:translateY(-145%);opacity:0;pointer-events:none;
   background:linear-gradient(157deg,#0A1220 0%,#0F202C 58%,#0A2E2B 100%);
   box-shadow:0 16px 44px rgba(4,10,18,.38),0 0 0 1px rgba(60,240,190,.16),inset 0 1px 0 rgba(255,255,255,.06);
@@ -648,6 +648,6 @@ try{
 
 <script src="secure-data.js?v=102" defer></script>
 <script src="auth.js?v=102" defer></script>
-<script src="app.js?v=102" defer></script>
+<script src="app.js?v=102&r=2" defer></script>
 </body>
 </html>

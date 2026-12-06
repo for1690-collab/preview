@@ -2433,36 +2433,36 @@ function navLayerDefs() {
       paint: {
         'fill-extrusion-color': dark ? '#10C79E' : '#0FA97B',
         'fill-extrusion-opacity': 0.62,
-        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13, 0.8, 16, 2.2, 18, 3.4],
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 12, 1.2, 16, 2.6, 18, 3.6],
         'fill-extrusion-base': 0
       } },
     { id: 'navGlow', type: 'line', source: 'nav-line',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': dark ? '#54FFD8' : '#17E8AE',
-        'line-width': zW(9, 22, 30),
-        'line-blur': zW(8, 16, 22),
+        'line-width': zW(16, 24, 34),
+        'line-blur': zW(10, 16, 22),
         'line-opacity': 0.40
       } },
     { id: 'navCasing', type: 'line', source: 'nav-line',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': dark ? '#031713' : '#053A31',
-        'line-width': zW(6, 14, 19),
-        'line-opacity': 0.55
+        'line-width': zW(10, 15, 20),
+        'line-opacity': 0.62
       } },
     { id: 'navCore', type: 'line', source: 'nav-line',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-width': zW(3.5, 7.5, 10),
-        'line-gradient': ['linear', ['line-progress'], 0, '#1BF3B6', 0.52, '#2BD6FF', 1, '#C7FFF8']
+        'line-width': zW(6, 9, 12),
+        'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, '#1BF3B6', 0.52, '#2BD6FF', 1, '#C7FFF8']
       } },
     { id: 'navArrows', type: 'symbol', source: 'nav-line',
       layout: {
         'symbol-placement': 'line',
         'symbol-spacing': 56,
         'icon-image': 'nav-arrow',
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.34, 17, 0.62],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.42, 17, 0.62],
         'icon-rotation-alignment': 'map',
         'icon-pitch-alignment': 'map',
         'icon-allow-overlap': true,
@@ -2498,7 +2498,7 @@ function navDrawRoute() {
   if (!navEnsureLayers()) return;
   const line = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.coords } };
   try { m.getSource('nav-line').setData(line); } catch (e) {}
-  try { m.getSource('nav-3d').setData(navRibbon(r.coords, 3.2)); } catch (e) {}
+  try { m.getSource('nav-3d').setData(navRibbon(r.coords, 4.2)); } catch (e) {}
 }
 
 /* ── HUD ─────────────────────────────────────────────────── */
