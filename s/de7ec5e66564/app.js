@@ -3107,7 +3107,7 @@ function osmEnsureLayers() {
           'text-halo-color': dark ? 'rgba(8,14,20,.92)' : 'rgba(255,255,255,.95)',
           'text-halo-width': 1.5, 'text-halo-blur': 0.3
         }
-      }, before);
+      });            // 타일 라벨 위에 그린다(아래에 두면 타일 이름표에 가려질 수 있다)
     }
     return true;
   } catch (e) { return false; }
