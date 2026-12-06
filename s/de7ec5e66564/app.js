@@ -3099,8 +3099,8 @@ function osmEnsureLayers() {
         layout: {
           'text-field': ['get', 'name'], 'text-font': FONT,
           'text-size': ['interpolate', ['linear'], ['zoom'], 16.4, 9.5, 17.4, 11, 18.5, 12],
-          'text-padding': 2, 'text-allow-overlap': false, 'text-max-width': 6,
-          'symbol-sort-key': 2
+          'text-padding': 2, 'text-allow-overlap': true, 'text-ignore-placement': true,
+          'text-max-width': 6, 'symbol-sort-key': 2
         },
         paint: {
           'text-color': dark ? '#9FE8CF' : '#0E7C5C',
