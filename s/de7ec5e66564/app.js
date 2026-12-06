@@ -788,6 +788,8 @@ function setupMap() {
   m.on('zoomstart', markUser);
   m.on('moveend', scheduleMarkers);
   m.on('zoomend', scheduleMarkers);
+  m.on('moveend', osmSchedule);          // 건물·아파트 이름표는 지도가 멈춘 뒤에 받는다
+  m.on('zoomend', osmSchedule);
   m.on('webglcontextlost', () => mapNotice('지도를 다시 불러오는 중…', false));
   m.on('webglcontextrestored', () => { mapNotice(null); try { drawMarkers(visibleStores()); drawMe(); drawRadiusCircle(); } catch (e) {} });
 
@@ -812,6 +814,7 @@ function setupMap() {
     drawRadiusCircle();
     drawMarkers(visibleStores());
     if (NAV.on) { try { navDrawRoute(); navHudRefresh(); } catch (e) {} }   // 스타일을 새로 세워도 경로선을 다시 깐다
+    try { osmEnsureLayers(); osmRender(); osmSchedule(); } catch (e) {}      // 건물·아파트 이름표
   });
 }
 
@@ -2175,6 +2178,7 @@ function bindUI() {
   const p3 = $('#pitch3d'); if (p3) p3.onclick = () => setMap3D(true);              // 3D 각도
   const tt = $('#tiltBtn'); if (tt) tt.onclick = () => setMap3D(!MAPS.threeD);     // 옛 버튼 호환
   bindNavUI();                     // 길안내 HUD·매장 길안내 버튼
+  osmCacheLoad();                  // 건물·아파트 이름표 캐시(기기 저장)
 }
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -2903,6 +2907,199 @@ window.__navFix = function (lat, lng, acc) {
   navOnFix({ coords: { latitude: lat, longitude: lng, accuracy: acc || 8 } });
   return window.__navState();
 };
+
+/* ══════════════════════════════════════════════════════════════════════
+   건물·아파트 이름 (v1.0.2)
+   OpenFreeMap 벡터 타일의 building 레이어에는 이름·동 번호가 실려 오지 않는다
+   (render_height·render_min_height 뿐). 그래서 이름 있는 건물만 OSM 원본에서
+   받아 얹는다 — 무료·열쇠 없는 공개 API(api.openstreetmap.org), 화면 한 칸(≈0.008°)
+   단위로 30일 캐시. 압축 전송이라 한 칸 ≈ 50KB, 한 번 받으면 다시 받지 않는다.
+   타일 POI(학교·도서관·행정 등)는 그대로 두고, 여기서는 단지명·동·건물명만.
+   ══════════════════════════════════════════════════════════════════════ */
+const OSM_LBL = {
+  key: 'cafegap.bldlabels.v2', cell: 0.008, cache: {}, busy: {}, cool: {},
+  timer: null, savedAt: 0, MAX: 60, TTL: 30 * 24 * 3600 * 1000
+};
+function osmCacheLoad() {
+  try {
+    const raw = localStorage.getItem(OSM_LBL.key);
+    const d = raw ? JSON.parse(raw) : null;
+    if (d && d.cells && typeof d.cells === 'object') OSM_LBL.cache = d.cells;
+  } catch (e) { OSM_LBL.cache = {}; }
+}
+function osmCacheSave() {
+  const now = Date.now();
+  if (now - OSM_LBL.savedAt < 4000) return;      // 잦은 저장을 막는다
+  OSM_LBL.savedAt = now;
+  try {
+    const keys = Object.keys(OSM_LBL.cache);
+    if (keys.length > OSM_LBL.MAX) {
+      keys.sort((a, b) => (OSM_LBL.cache[a].t || 0) - (OSM_LBL.cache[b].t || 0));
+      keys.slice(0, keys.length - OSM_LBL.MAX).forEach((k) => { delete OSM_LBL.cache[k]; });
+    }
+    localStorage.setItem(OSM_LBL.key, JSON.stringify({ v: 2, cells: OSM_LBL.cache }));
+  } catch (e) {}
+}
+function osmCell(lat, lng) {
+  return Math.floor(lat / OSM_LBL.cell) + '_' + Math.floor(lng / OSM_LBL.cell);
+}
+function osmCellBounds(k) {
+  const p = k.split('_'), a = Number(p[0]), b = Number(p[1]);
+  return { s: a * OSM_LBL.cell, w: b * OSM_LBL.cell, n: (a + 1) * OSM_LBL.cell, e: (b + 1) * OSM_LBL.cell };
+}
+function osmKind(name) {
+  if (/아파트|단지/.test(name)) return 1;                 // 단지명
+  if (/^\d+동/.test(name) || /^\d+동$/.test(name)) return 2;  // 동 번호
+  return 0;                                               // 건물 이름
+}
+function osmParse(xml) {
+  const out = [];
+  try {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (!doc || doc.getElementsByTagName('parsererror').length) return out;
+    const nodes = {};
+    const ns = doc.getElementsByTagName('node');
+    for (let i = 0; i < ns.length; i++) {
+      nodes[ns[i].getAttribute('id')] = [Number(ns[i].getAttribute('lat')), Number(ns[i].getAttribute('lon'))];
+    }
+    const ways = doc.getElementsByTagName('way');
+    for (let i = 0; i < ways.length; i++) {
+      const w = ways[i], tags = {};
+      const ts = w.getElementsByTagName('tag');
+      for (let j = 0; j < ts.length; j++) tags[ts[j].getAttribute('k')] = ts[j].getAttribute('v');
+      const name = (tags.name || tags['building:name'] || '').trim();
+      if (!name || name.length > 30) continue;
+      const isB = !!tags.building && tags.building !== 'no';
+      const isL = /residential|apartments|commercial|retail/.test(tags.landuse || '');
+      if (!isB && !isL) continue;
+      if (/^(도로|보도|주차장|공원|광장)$/.test(name)) continue;
+      const nds = w.getElementsByTagName('nd');
+      let la = 0, ln = 0, n = 0;
+      for (let j = 0; j < nds.length; j++) {
+        const p = nodes[nds[j].getAttribute('ref')];
+        if (p) { la += p[0]; ln += p[1]; n++; }
+      }
+      if (!n) continue;
+      out.push([+(la / n).toFixed(6), +(ln / n).toFixed(6), name, osmKind(name)]);
+    }
+  } catch (e) {}
+  return out;
+}
+async function osmFetchCell(k) {
+  if (OSM_LBL.busy[k]) return;
+  const c = OSM_LBL.cache[k];
+  if (c && Date.now() - (c.t || 0) < OSM_LBL.TTL) return;
+  if (OSM_LBL.cool[k] && Date.now() - OSM_LBL.cool[k] < 60000) return;   // 실패 뒤 1분 쉼
+  OSM_LBL.busy[k] = 1;
+  const b = osmCellBounds(k);
+  const url = 'https://api.openstreetmap.org/api/0.6/map?bbox='
+    + [b.w, b.s, b.e, b.n].map((v) => v.toFixed(5)).join(',');
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const txt = await r.text();
+    const items = osmParse(txt);
+    if (items.length || txt.length > 2000) OSM_LBL.cache[k] = { t: Date.now(), items: items };
+    osmCacheSave();
+    osmRender();
+    osmSchedule();                    // 옆 칸도 이어서(한 번에 두 칸씩만)
+  } catch (e) {
+    OSM_LBL.cool[k] = Date.now();
+  } finally {
+    delete OSM_LBL.busy[k];
+  }
+}
+function osmEnsureLayers() {
+  const m = S.map;
+  if (!m || !MAPK.styleOk) return false;
+  try {
+    if (!m.getSource('osmlabels')) m.addSource('osmlabels', { type: 'geojson', data: emptyFC() });
+    const dark = MAPS.dark;
+    const before = firstSymbolId();
+    if (!m.getLayer('osmbld')) {
+      m.addLayer({
+        id: 'osmbld', type: 'symbol', source: 'osmlabels', minzoom: 15.6,
+        filter: ['match', ['get', 'kind'], [0, 1], true, false],
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': FONT,
+          'text-size': ['case', ['==', ['get', 'kind'], 1],
+            ['interpolate', ['linear'], ['zoom'], 15.6, 11.5, 17, 12.5, 18.5, 13.5],
+            ['interpolate', ['linear'], ['zoom'], 15.6, 9.5, 17, 11, 18.5, 12]],
+          'text-max-width': 7, 'text-padding': 8, 'text-allow-overlap': false,
+          'text-letter-spacing': 0.01, 'symbol-sort-key': ['get', 'sk']
+        },
+        paint: {
+          'text-color': ['case', ['==', ['get', 'kind'], 1], dark ? '#8DF0D2' : '#0A6B4F', dark ? '#B6C3D1' : '#4E5965'],
+          'text-halo-color': dark ? 'rgba(8,14,20,.92)' : 'rgba(255,255,255,.96)',
+          'text-halo-width': 1.6, 'text-halo-blur': 0.3
+        }
+      }, before);
+    }
+    if (!m.getLayer('osmdong')) {
+      m.addLayer({
+        id: 'osmdong', type: 'symbol', source: 'osmlabels', minzoom: 16.9,
+        filter: ['==', ['get', 'kind'], 2],
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 16.9, 9.5, 18.5, 10.5],
+          'text-padding': 3, 'text-allow-overlap': false, 'text-max-width': 4
+        },
+        paint: {
+          'text-color': dark ? '#8E9BAA' : '#7E8894',
+          'text-halo-color': dark ? 'rgba(8,14,20,.9)' : 'rgba(255,255,255,.92)',
+          'text-halo-width': 1.2
+        }
+      }, before);
+    }
+    return true;
+  } catch (e) { return false; }
+}
+function osmRender() {
+  const m = S.map;
+  if (!m || !MAPK.styleOk) return;
+  if (!osmEnsureLayers()) return;
+  const src = m.getSource('osmlabels');
+  if (!src) return;
+  const feats = [];
+  const seen = {};
+  Object.keys(OSM_LBL.cache).forEach((k) => {
+    const cell = OSM_LBL.cache[k];
+    (cell.items || []).forEach((it) => {
+      const id = it[2] + '@' + it[0].toFixed(4) + ',' + it[1].toFixed(4);
+      if (seen[id]) return;
+      seen[id] = 1;
+      feats.push({
+        type: 'Feature',
+        properties: { name: it[2], kind: it[3], sk: it[3] === 1 ? 1 : (it[3] === 2 ? 3 : 2) },
+        geometry: { type: 'Point', coordinates: [it[1], it[0]] }
+      });
+    });
+  });
+  try { src.setData({ type: 'FeatureCollection', features: feats }); } catch (e) {}
+}
+function osmSchedule() {
+  if (OSM_LBL.timer) clearTimeout(OSM_LBL.timer);
+  OSM_LBL.timer = setTimeout(osmRefresh, 1100);
+}
+function osmRefresh() {
+  const m = S.map;
+  if (!m || !MAPK.styleOk) return;
+  if (m.getZoom() < 15.2) return;
+  let b;
+  try { b = m.getBounds(); } catch (e) { return; }
+  const keys = [];
+  const add = (la, ln) => { const k = osmCell(la, ln); if (keys.indexOf(k) < 0) keys.push(k); };
+  add(b.getSouth(), b.getWest()); add(b.getSouth(), b.getEast());
+  add(b.getNorth(), b.getWest()); add(b.getNorth(), b.getEast());
+  osmRender();
+  let n = 0;
+  keys.forEach((k) => {
+    if (n >= 2) return;
+    const c = OSM_LBL.cache[k];
+    if (c && Date.now() - (c.t || 0) < OSM_LBL.TTL) return;
+    n++; osmFetchCell(k);
+  });
+}
 
 /* ── 위치 ── */
 async function locate(asked) {
