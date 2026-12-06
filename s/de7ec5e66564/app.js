@@ -3019,18 +3019,34 @@ function osmEnsureLayers() {
     if (!m.getLayer('osmbld')) {
       m.addLayer({
         id: 'osmbld', type: 'symbol', source: 'osmlabels', minzoom: 15.6,
-        filter: ['match', ['get', 'kind'], [0, 1], true, false],
+        filter: ['==', ['get', 'kind'], 0],
         layout: {
           'text-field': ['get', 'name'], 'text-font': FONT,
-          'text-size': ['*', ['interpolate', ['linear'], ['zoom'], 15.6, 10, 17, 11.5, 18.5, 12.5],
-            ['case', ['==', ['get', 'kind'], 1], 1.18, 1]],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 15.6, 9.5, 17, 11, 18.5, 12],
           'text-max-width': 7, 'text-padding': 8, 'text-allow-overlap': false,
           'text-letter-spacing': 0.01, 'symbol-sort-key': ['get', 'sk']
         },
         paint: {
-          'text-color': ['case', ['==', ['get', 'kind'], 1], dark ? '#8DF0D2' : '#0A6B4F', dark ? '#B6C3D1' : '#4E5965'],
+          'text-color': dark ? '#B6C3D1' : '#4E5965',
           'text-halo-color': dark ? 'rgba(8,14,20,.92)' : 'rgba(255,255,255,.96)',
           'text-halo-width': 1.6, 'text-halo-blur': 0.3
+        }
+      }, before);
+    }
+    if (!m.getLayer('osmapt')) {
+      m.addLayer({
+        id: 'osmapt', type: 'symbol', source: 'osmlabels', minzoom: 15.6,
+        filter: ['==', ['get', 'kind'], 1],
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 15.6, 11.5, 17, 12.5, 18.5, 13.5],
+          'text-max-width': 7, 'text-padding': 9, 'text-allow-overlap': false,
+          'text-letter-spacing': 0.01, 'symbol-sort-key': ['get', 'sk']
+        },
+        paint: {
+          'text-color': dark ? '#8DF0D2' : '#0A6B4F',
+          'text-halo-color': dark ? 'rgba(8,14,20,.92)' : 'rgba(255,255,255,.96)',
+          'text-halo-width': 1.7, 'text-halo-blur': 0.3
         }
       }, before);
     }
