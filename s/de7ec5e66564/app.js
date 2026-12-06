@@ -2921,6 +2921,24 @@ const OSM_LBL = {
   key: 'cafegap.bldlabels.v2', cell: 0.008, cache: {}, busy: {}, cool: {},
   timer: null, savedAt: 0, MAX: 60, TTL: 30 * 24 * 3600 * 1000
 };
+/* 동(棟) 이름표 (v1.0.3) — OSM 은 퀸즈파크 옥길 세 건물에 같은 단지명만 달고 있어
+   지도에서 어느 동인지 읽히지 않는다. 카카오(옥길로 116·118·124 / 지번 745-1·745-3·745-5)와
+   OSM 건물 폴리곤(way 767521863·1121958266·1121958265)을 점-다각형으로 대조해 확인한 동만 얹는다.
+   좌표는 OSM 건물 꼭짓점 평균이라 osmParse 가 뽑는 이름표 자리와 같다. */
+const BLK_DONG = [
+  { n: '퀸즈파크 A동', y: 37.466924, x: 126.822609, complex: '퀸즈파크 옥길', road: '옥길로 116' },
+  { n: '퀸즈파크 B동', y: 37.467267, x: 126.822873, complex: '퀸즈파크 옥길', road: '옥길로 118' },
+  { n: '퀸즈파크 C동', y: 37.467470, x: 126.823359, complex: '퀸즈파크 옥길', road: '옥길로 124' }
+];
+function blkDongNear(lat, lng, m) {
+  const lim = m || 30;
+  for (let i = 0; i < BLK_DONG.length; i++) {
+    const b = BLK_DONG[i];
+    const dy = (b.y - lat) * 111320, dx = (b.x - lng) * 111320 * Math.cos(lat * Math.PI / 180);
+    if (Math.hypot(dy, dx) <= lim) return b;
+  }
+  return null;
+}
 function osmCacheLoad() {
   try {
     const raw = localStorage.getItem(OSM_LBL.key);
@@ -3067,6 +3085,30 @@ function osmEnsureLayers() {
         }
       }, before);
     }
+    if (!m.getLayer('blkdong')) {
+      if (!m.getSource('blkdong')) {
+        m.addSource('blkdong', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: BLK_DONG.map((b) => ({
+            type: 'Feature', properties: { name: b.n, road: b.road },
+            geometry: { type: 'Point', coordinates: [b.x, b.y] } })) }
+        });
+      }
+      m.addLayer({
+        id: 'blkdong', type: 'symbol', source: 'blkdong', minzoom: 16.4,
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 16.4, 9.5, 17.4, 11, 18.5, 12],
+          'text-padding': 2, 'text-allow-overlap': false, 'text-max-width': 6,
+          'symbol-sort-key': 2
+        },
+        paint: {
+          'text-color': dark ? '#9FE8CF' : '#0E7C5C',
+          'text-halo-color': dark ? 'rgba(8,14,20,.92)' : 'rgba(255,255,255,.95)',
+          'text-halo-width': 1.5, 'text-halo-blur': 0.3
+        }
+      }, before);
+    }
     return true;
   } catch (e) { return false; }
 }
@@ -3084,6 +3126,11 @@ function osmRender() {
       const id = it[2] + '@' + it[0].toFixed(4) + ',' + it[1].toFixed(4);
       if (seen[id]) return;
       seen[id] = 1;
+      /* 우리가 동(棟) 이름표를 따로 얹은 건물은 OSM 단지명 이름표를 빼 중복을 막는다(v1.0.3) */
+      if (it[3] !== 2) {
+        const bd = blkDongNear(it[0], it[1]);
+        if (bd && it[2] === bd.complex) return;
+      }
       feats.push({
         type: 'Feature',
         properties: { name: it[2], kind: it[3], sk: it[3] === 1 ? 1 : (it[3] === 2 ? 3 : 2) },
