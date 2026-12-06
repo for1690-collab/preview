@@ -1156,12 +1156,144 @@ function makeMarkerEl(html, size, zOff, onClick) {
   el.addEventListener('click', (ev) => { ev.stopPropagation(); if (el.__click) el.__click(); });
   return el;
 }
+/* 겹친 핀 분산 — 화면에서 가까운 핀끼리 조금씩 밀어 서로 가리지 않게 한다.
+   처음 자리에서 밀어내는 방식이라 핀 사이의 상대 위치·건물 배치는 그대로 남고,
+   같은 좌표에 여러 매장이 있을 때만 작은 원처럼 퍼진다. 좌표는 건드리지 않고 화면 픽셀만 민다. */
+function spreadPins(items, zoom, inPix) {
+  const out = new Map();
+  if (items.length < 2) return out;
+  let k = 0;
+  const pts = [];
+  items.forEach((s) => {
+    const p = projectAt(s.y, s.x, zoom);
+    // 화면 밖으로 멀리 떨어진 핀까지 밀어낼 필요는 없다(보이지 않는 자리) — 화면 근처만 다룬다.
+    if (inPix && s.id !== S.selectedId && !inPix(p.x, p.y, 260, 260)) return;
+    // 같은 좌표에 겹쳐 있을 때 퍼지는 방향 — 좌·우부터 번갈아(순서가 늘 같아 새로고침해도 자리가 바뀌지 않는다)
+    const ang = (k % 2 ? Math.PI : 0) + Math.floor(k / 2) * 1.1;
+    k += 1;
+    pts.push({ id: s.id, x: p.x, y: p.y, ox: p.x, oy: p.y,
+      size: s.id === S.selectedId ? 56 : 28, ang });
+  });
+  if (pts.length < 2) return out;
+  const cell = 44;
+  const gridAt = () => {
+    const g = new Map();
+    pts.forEach((p) => {
+      const k = Math.floor(p.x / cell) + ':' + Math.floor(p.y / cell);
+      let a = g.get(k); if (!a) g.set(k, a = []); a.push(p);
+    });
+    return g;
+  };
+  for (let iter = 0; iter < 14; iter++) {
+    const grid = gridAt();
+    let moved = false;
+    for (const p of pts) {
+      const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell);
+      for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+        const arr = grid.get(gx + ':' + gy); if (!arr) continue;
+        for (const q of arr) {
+          if (q === p) continue;
+          const need = (p.size + q.size) / 2 + 4;   // 28px 핀 두 개면 32px, 선택 핀이 끼면 38px
+          let dx = q.x - p.x, dy = q.y - p.y;
+          if (dx > cell || dx < -cell || dy > cell || dy < -cell) continue;
+          const d = Math.hypot(dx, dy);
+          if (d >= need) continue;
+          let ux, uy;
+          if (d < 0.01) { ux = Math.cos(q.ang); uy = Math.sin(q.ang); }
+          else { ux = dx / d; uy = dy / d; }
+          const push = (need - d) / 2 + 0.4;
+          p.x -= ux * push; p.y -= uy * push;
+          q.x += ux * push; q.y += uy * push;
+          moved = true;
+        }
+      }
+    }
+    // 선택한 핀 위에 붙는 가격 칩(.mkp)도 자리를 차지한다 — 칩에 걸리는 이웃 핀은 위로 비켜 세운다.
+    const selPt = S.selectedId ? pts.find((q) => q.id === S.selectedId) : null;
+    if (selPt) {
+      const chip = { x1: selPt.x - 28, x2: selPt.x + 28, y1: selPt.y - 62, y2: selPt.y - 39 };
+      for (const p of pts) {
+        if (p === selPt) continue;
+        const box = { x1: p.x - p.size / 2 - 1, x2: p.x + p.size / 2 + 1, y1: p.y - p.size - 1, y2: p.y + 1 };
+        if (box.x2 <= chip.x1 || box.x1 >= chip.x2 || box.y2 <= chip.y1 || box.y1 >= chip.y2) continue;
+        p.y = chip.y1 - 1 - p.size;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  pts.forEach((p) => {
+    let dx = p.x - p.ox, dy = p.y - p.oy;
+    const d = Math.hypot(dx, dy), LIM = 64;        // 건물 자리에서 너무 멀어지지 않게
+    if (d > LIM) { dx = dx * LIM / d; dy = dy * LIM / d; }
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    out.set(p.id, [Math.round(dx), Math.round(dy)]);
+  });
+  return out;
+}
+/* 이름표 자리 — 밀어낸 핀 자리를 기준으로 위/아래를 골라 이름표끼리·다른 핀을 가리지 않게 놓는다.
+   자리가 없으면 그 이름표만 숨긴다(지금까지와 같은 방식). */
+function placeLabelLanes(solo, offs, zoom, showLabel, inPix) {
+  const lanes = new Map();
+  if (!showLabel) return lanes;
+  const near = solo.filter((s) => {
+    const p = projectAt(s.y, s.x, zoom);
+    return !inPix || s.id === S.selectedId || inPix(p.x, p.y, 90, 90);
+  });
+  const geo = new Map();
+  near.forEach((s) => {
+    const p = projectAt(s.y, s.x, zoom);
+    const off = offs.get(s.id) || [0, 0];
+    const size = s.id === S.selectedId ? 40 : 28;
+    const x = p.x + off[0], y = p.y + off[1];
+    const nm = (S.brands[s.b] || {}).short || '';
+    const w = Math.max(40, nm.length * 12 + 20);
+    geo.set(s.id, { x, y, size, w });
+  });
+  const blockers = [];
+  near.forEach((s) => {
+    const g = geo.get(s.id);
+    const bd = g.size === 40 ? 3 : 2.5;
+    // 흰 테두리 안쪽(색이 칠해진 원)만 가리면 안 되는 자리로 본다 — 이름표는 흰 테두리에 살짝 닿는 게 정상
+    blockers.push({ x1: g.x - g.size / 2 + bd, x2: g.x + g.size / 2 - bd, y1: g.y - g.size + bd, y2: g.y - bd });
+    if (s.id === S.selectedId) blockers.push({ x1: g.x - 32, x2: g.x + 32, y1: g.y - g.size + bd - 26, y2: g.y - g.size + bd - 2 });
+  });
+  const placed = [];
+  const hit = (a, b) => !(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2);
+  near.slice()
+    .sort((a, b) => (a.dist == null ? 1e12 : a.dist) - (b.dist == null ? 1e12 : b.dist))
+    .forEach((s) => {
+      if (s.id === S.selectedId) return;          // 선택한 핀은 이름표 대신 가격 칩을 단다
+      const g = geo.get(s.id);
+      // 실제 CSS 자리 그대로 — 이름표는 .mk2 의 테두리 안쪽(padding box) 기준으로 붙는다.
+      const bd = g.size === 40 ? 3 : 2.5;          // .mk2 border-width (.sel 은 3px)
+      const lh = 22;                               // 11.5px 글자 + 위아래 4px + 테두리
+      const upTop = g.y - g.size + bd - 2 - lh, dnTop = g.y - bd + 3;
+      const pad = 1;
+      const up = { x1: g.x - g.w / 2 - pad, x2: g.x + g.w / 2 + pad, y1: upTop - pad, y2: upTop + lh + pad };
+      const dn = { x1: g.x - g.w / 2 - pad, x2: g.x + g.w / 2 + pad, y1: dnTop - pad, y2: dnTop + lh + pad };
+      for (const lane of ['up', 'dn']) {
+        const box = lane === 'up' ? up : dn;
+        if (blockers.some((b) => hit(box, b))) continue;
+        if (placed.some((b) => hit(box, b))) continue;
+        lanes.set(s.id, lane); placed.push(box); return;
+      }
+    });
+  return lanes;
+}
 function drawMarkers(list) {
   if (!S.map || !MAPK.ready) return;
   const zoom = S.map.getZoom();
   // 같은 조건이면 다시 그리지 않는다(드래그·미세 이동에서 수백 마커 DOM 을 매번 건드리지 않게)
+  // 핀 분산은 목록 전체의 자리에서 나오므로 목록 지문(해시)까지 서명에 넣는다.
+  let idHash = 0;
+  for (let i = 0; i < list.length; i++) {
+    const id = String(list[i].id);
+    for (let c = 0; c < id.length; c++) idHash = (idHash * 31 + id.charCodeAt(c)) | 0;
+    idHash = (idHash * 7 + i) | 0;
+  }
   const sig = [zoom.toFixed(3), S.regionKey || '', S.brand, S.radius, S.selectedId || '',
-    list.length, list.length ? list[0].id : '', list.length ? list[list.length - 1].id : ''].join('|');
+    list.length, list.length ? list[0].id : '', list.length ? list[list.length - 1].id : '', idHash].join('|');
   if (sig === S.drawSig && Object.keys(S.markers).length) return;
   S.drawSig = sig;
   // 배율 15 이하이거나 3km·지역 전체를 볼 때는 가격 칩을 숨겨 겹침을 줄인다.
@@ -1175,25 +1307,9 @@ function drawMarkers(list) {
     list.filter((s) => s.dist != null).slice().sort((a, b) => a.dist - b.dist)
       .slice(0, 3).forEach((s) => { if (s.dist <= 250) nearIds.add(s.id); });
   }
-  // 가격 칩은 서로 겹치지 않게 가까운 매장부터 차례로 자리를 잡고, 자리가 없는 칩은 숨긴다.
-  const pts = new Map();
-  list.forEach((s) => { if (s.y != null && s.c !== 'a') pts.set(s.id, projectAt(s.y, s.x, zoom)); });
-  const chipOk = new Set();
-  if (showLabel) {
-    const placed = [];
-    list.filter((s) => pts.has(s.id)).slice()
-      .sort((a, b) => (a.dist == null ? 1e12 : a.dist) - (b.dist == null ? 1e12 : b.dist))
-      .forEach((s) => {
-        const p = pts.get(s.id);
-        const nm = (S.brands[s.b] || {}).short || '';
-        const w = Math.max(40, nm.length * 11 + 16);
-        const box = { x1: p.x - w / 2, x2: p.x + w / 2, y1: p.y - 58, y2: p.y - 32 };
-        if (placed.some((q) => !(box.x2 < q.x1 || box.x1 > q.x2 || box.y2 < q.y1 || box.y1 > q.y2))) return;
-        placed.push(box); chipOk.add(s.id);
-      });
-  }
-  const put = (key, lngLat, html, size, anchor, zOff, onClick) => {
+  const put = (key, lngLat, html, size, anchor, zOff, onClick, off) => {
     keep[key] = true;
+    const o = off || [0, 0];
     const mk = S.markers[key];
     if (mk) {
       // 같은 그림이면 다시 그리지 않는다(마커 DOM·로고 다시 그리기 → 깜빡임 방지)
@@ -1202,9 +1318,10 @@ function drawMarkers(list) {
       mk.el.style.zIndex = String(1000 + (zOff || 0));
       mk.el.__click = onClick || null;
       mk.marker.setLngLat(lngLat);
+      mk.marker.setOffset(o);
     } else {
       const el = makeMarkerEl(html, size, zOff, onClick);
-      const marker = new maplibregl.Marker({ element: el, anchor, pitchAlignment: 'viewport' })
+      const marker = new maplibregl.Marker({ element: el, anchor, offset: o, pitchAlignment: 'viewport' })
         .setLngLat(lngLat).addTo(S.map);
       S.markers[key] = { marker, el, sig: html };
     }
@@ -1216,10 +1333,11 @@ function drawMarkers(list) {
     const pr = sel ? mainPrice(s) : null;
     const chip = pr ? `<span class="mkp">${won(pr.value)}</span>` : '';
     const nm = b.short || b.name || '';
-    const lab = (showLabel && !sel && chipOk.has(s.id)) ? `<span class="mknm">${esc(nm)}</span>` : '';
+    const lane = lanes.get(s.id);
+    const lab = (showLabel && !sel && lane) ? `<span class="mknm${lane === 'dn' ? ' dn' : ''}">${esc(nm)}</span>` : '';
     const inner = `<b class="mkm">${esc((b.mark || b.initial || '?').slice(0, 1))}</b>`;
     const html = `<div class="mk2${sel ? ' sel' : ''}" style="--bc:${b.color || '#999'};--bi:${b.ink || '#fff'}" title="${esc(s.n)}"><span class="mkc">${inner}</span>${lab}${chip}</div>`;
-    put(s.id, [s.x, s.y], html, size, 'bottom', sel ? 1500 : (nearIds.has(s.id) ? 900 : 0), () => openDetail(s.id));
+    put(s.id, [s.x, s.y], html, size, 'bottom', sel ? 1500 : (nearIds.has(s.id) ? 900 : 0), () => openDetail(s.id), offs.get(s.id));
   };
   // 줌 배율에 따른 격자 클러스터(라이브러리 없이). 화면 밖으로 나가도 흔들리지 않게 월드 픽셀로 묶는다.
   const groups = new Map();
@@ -1234,9 +1352,20 @@ function drawMarkers(list) {
     if (!g) { g = { y: 0, x: 0, n: 0, items: [] }; groups.set(k, g); }
     g.y += s.y; g.x += s.x; g.n += 1; g.items.push(s);
   });
-  singles.forEach(drawStore);
+  // 단독으로 그릴 매장(클러스터로 접히지 않는 것)을 먼저 모아 겹침을 푼다.
+  const solo = singles.slice();
+  const folded = new Map();
   groups.forEach((g, k) => {
-    if (g.n < clusterMin || g.items.some((s) => s.id === S.selectedId)) { g.items.forEach(drawStore); return; }
+    if (g.n < clusterMin || g.items.some((s) => s.id === S.selectedId)) g.items.forEach((s) => solo.push(s));
+    else folded.set(k, g);
+  });
+  const vsize = mapSize();
+  const vmid = projectAt(S.map.getCenter().lat, S.map.getCenter().lng, zoom);
+  const inPix = (x, y, px, py) => Math.abs(x - vmid.x) <= vsize.x / 2 + px && Math.abs(y - vmid.y) <= vsize.y / 2 + py;
+  const offs = spreadPins(solo, zoom, inPix);
+  const lanes = placeLabelLanes(solo, offs, zoom, showLabel, inPix);
+  solo.forEach(drawStore);
+  folded.forEach((g, k) => {
     const lat = g.y / g.n, lng = g.x / g.n;
     const size = g.n >= 100 ? 46 : (g.n >= 20 ? 40 : 34);
     const html = `<div class="mkcl" style="width:${size}px;height:${size}px;font-size:${g.n >= 100 ? 11 : 12}px">${g.n}</div>`;
