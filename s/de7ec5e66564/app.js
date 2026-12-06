@@ -625,16 +625,26 @@ function navStyle() {
           'text-size': ['interpolate', ['linear'], ['zoom'], 13.2, 9.5, 16, 11, 18, 12],
           'text-max-width': 7, 'text-padding': 5, 'text-allow-overlap': false },
         paint: { 'text-color': dark ? '#A8BFDA' : '#4B6382', 'text-halo-color': C.halo, 'text-halo-width': 1.4 } },
-      /* 공원·큰 시설 이름 — 카페 핀·클러스터와 겹치지 않게 확대한 뒤(16.8)에만, 작고 은은하게 */
-      { id: 'nav-poi', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 16.8,
+      /* 건물·시설 이름 (v1.0.2) — 학교·도서관·행정·병원·공원처럼 '건물 이름'이 되는 것만.
+         카페·식당·편의점 같은 잡다한 상가 POI 는 뺀다. 카페 핀과 겹치지 않게 여백을 넉넉히. */
+      { id: 'nav-poi', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 15.4,
         filter: ['all', ['has', 'name'],
           ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
-          ['match', ['get', 'class'], ['park', 'university', 'townhall', 'library', 'museum',
-            'stadium', 'shopping_mall', 'theatre'], true, false]],
+          ['match', ['get', 'class'], ['school', 'college', 'university', 'library', 'town_hall', 'townhall',
+            'government', 'post', 'police', 'fire_station', 'hospital', 'museum', 'attraction', 'stadium',
+            'sports_centre', 'park', 'place_of_worship', 'shopping_mall', 'theatre', 'marketplace', 'bank'],
+            true, false]],
         layout: { 'text-field': NAME_KO, 'text-font': FONT,
-          'text-size': ['interpolate', ['linear'], ['zoom'], 16.8, 9.5, 18, 10.5],
-          'text-max-width': 9, 'text-padding': 10, 'text-allow-overlap': false },
-        paint: { 'text-color': dark ? '#93A0AF' : '#7C8797', 'text-halo-color': C.halo, 'text-halo-width': 1.3 } }
+          'text-size': ['interpolate', ['linear'], ['zoom'], 15.4, 10, 17, 11.5, 18, 12],
+          'text-max-width': 8, 'text-padding': 9, 'text-allow-overlap': false,
+          'symbol-sort-key': ['coalesce', ['get', 'rank'], 9] },
+        paint: { 'text-color': dark ? '#A9B6C6' : '#66707C', 'text-halo-color': C.halo, 'text-halo-width': 1.5 } },
+      /* 건물 번지 — 타일에 '동 번호'는 없고 주소 번지만 있다. 아주 가까이(z17.4+)에서만 작게. */
+      { id: 'nav-hnum', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 17.4,
+        layout: { 'text-field': ['get', 'housenumber'], 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 17.4, 8, 18.5, 9.5],
+          'text-max-width': 4, 'text-padding': 4, 'text-allow-overlap': false },
+        paint: { 'text-color': dark ? '#8794A4' : '#8C97A3', 'text-halo-color': C.halo, 'text-halo-width': 1.1 } }
     ]
   };
 }
@@ -924,10 +934,11 @@ function addDetailLayers() {
     const src = mapSrc(); if (!src) return;
     if (!m.getLayer('poilabels')) {
       m.addLayer({
-        id: 'poilabels', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 14,
+        id: 'poilabels', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 15.4,
         filter: ['all', ['has', 'name'], ['match', ['get', 'class'],
-          ['cafe', 'restaurant', 'convenience', 'school', 'hospital', 'pharmacy', 'bank', 'park',
-            'subway', 'bus', 'railway', 'townhall', 'library', 'marketplace'], true, false]],
+          ['school', 'college', 'university', 'library', 'town_hall', 'townhall', 'government', 'post',
+            'police', 'fire_station', 'hospital', 'museum', 'attraction', 'stadium', 'sports_centre',
+            'park', 'place_of_worship', 'shopping_mall', 'theatre', 'marketplace', 'bank'], true, false]],
         layout: { 'text-field': NAME_KO, 'text-font': FONT,
           'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9.5, 16, 11, 18, 12.5],
           'text-max-width': 9, 'text-padding': 1.5, 'text-allow-overlap': false },
