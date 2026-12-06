@@ -3022,9 +3022,8 @@ function osmEnsureLayers() {
         filter: ['match', ['get', 'kind'], [0, 1], true, false],
         layout: {
           'text-field': ['get', 'name'], 'text-font': FONT,
-          'text-size': ['case', ['==', ['get', 'kind'], 1],
-            ['interpolate', ['linear'], ['zoom'], 15.6, 11.5, 17, 12.5, 18.5, 13.5],
-            ['interpolate', ['linear'], ['zoom'], 15.6, 9.5, 17, 11, 18.5, 12]],
+          'text-size': ['*', ['interpolate', ['linear'], ['zoom'], 15.6, 10, 17, 11.5, 18.5, 12.5],
+            ['case', ['==', ['get', 'kind'], 1], 1.18, 1]],
           'text-max-width': 7, 'text-padding': 8, 'text-allow-overlap': false,
           'text-letter-spacing': 0.01, 'symbol-sort-key': ['get', 'sk']
         },
