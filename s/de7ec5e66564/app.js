@@ -2342,7 +2342,7 @@ async function navValhallaRoute(a, b, mode) {
 async function navOsrmRoute(a, b, mode) {
   const prof = mode === 'foot' ? 'foot' : 'driving';
   const url = 'https://router.project-osrm.org/route/v1/' + prof + '/'
-    + [a.lng, a.lat, b.lng, b.lat].join(';')
+    + a.lng + ',' + a.lat + ';' + b.lng + ',' + b.lat
     + '?overview=full&geometries=geojson&steps=true';
   const d = await navFetchJson(url, 9000);
   const r = d && d.code === 'Ok' && d.routes && d.routes[0];
@@ -2775,7 +2775,7 @@ async function startNav(id, mode) {
   if (!s || s.y == null || s.x == null) { toast('이 매장은 위치 정보가 없어 길안내를 할 수 없습니다.'); return; }
   if (!S.map) { toast('지도가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도해 주세요.'); return; }
   if (NAV.on) { NAV.reqSeq++; navStopWatch(); }
-  NAV.on = true; NAV.id = id; NAV.store = s; NAV.arrived = false;
+  NAV.on = true; NAV.id = id; NAV.store = s; NAV.arrived = false; NAV.from = null;
   NAV.offCount = 0; NAV.prog = null; NAV.geoWarned = false;
   NAV.follow = true; NAV.lastBearing = null; NAV.busy = true;
   NAV.mode = (mode === 'foot' || mode === 'driving') ? mode : ((store.get(NAV_MODE_KEY, 'foot') === 'driving') ? 'driving' : 'foot');
@@ -2788,6 +2788,7 @@ async function startNav(id, mode) {
   updateNavFab();
   if (!S.myPos) await navAskFix();
   const from = S.myPos || navOrigin(s);
+  NAV.from = { lat: from.lat, lng: from.lng };
   if (!NAV.dragBound && S.map) { S.map.on('dragstart', navUserMoved); NAV.dragBound = true; }
   const direct = haversine(from, { lat: s.y, lng: s.x });
   if (direct != null && direct < 30) {
@@ -2829,7 +2830,7 @@ function navSwitchMode(mode) {
   NAV.mode = mode;
   store.set(NAV_MODE_KEY, mode);
   navSetModeUI();
-  const from = S.myPos || navMapCenter();
+  const from = S.myPos || NAV.from || navOrigin(NAV.store);
   NAV.busy = true; navHudBusy();
   navRoute(from, NAV.store, true).then(() => {
     if (NAV.on && S.myPos && !NAV.arrived && !NAV.live) navStartWatch();
