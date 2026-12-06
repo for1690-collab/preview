@@ -14,7 +14,7 @@
 
   /* 빌드 식별자 — enc 주소에 붙여 캐시 키를 빌드마다 바꾼다(빌드 스크립트가 ?v=NNN 값을 넣는다).
      같은 enc 경로에 빌드마다 다른 바이트가 올라가므로, 이 값이 없으면 사파리가 옛 암호문을 캐시에서 물고 와 복호화에 실패한다. */
-  var BUILD = '097';
+  var BUILD = '098';
   if (!BUILD || BUILD.charAt(0) === '_') BUILD = '0';
   var marker = document.querySelector('meta[name="cafe-secure"]');
   var secure = !!(marker && marker.getAttribute('content') === '1');
