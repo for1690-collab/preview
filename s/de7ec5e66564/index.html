@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="auth.css?v=100">
+<link rel="stylesheet" href="auth.css?v=101">
 <style>
 :root{
   --ink:#101820; --sub:#5B6873; --faint:#8C99A6; --line:#E5EAEF;
@@ -56,7 +56,7 @@ input,select{font:inherit;color:inherit}
 /* ── 지도 위 컨트롤 ── */
 #mapCtrls{position:fixed;right:12px;bottom:calc(var(--sheet-h) + 14px + var(--safe-b));z-index:20;
   display:flex;flex-direction:column;gap:8px;align-items:flex-end}
-/* 지도 종류(위성/3D지도)·각도(2D/3D) 전환 */
+/* 지도 각도(2D/3D) 전환 */
 .mseg{display:flex;gap:2px;padding:3px;border-radius:13px;background:rgba(255,255,255,.94);
   box-shadow:0 4px 14px rgba(16,24,32,.16),0 0 0 1px rgba(16,24,32,.05);
   -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
@@ -312,12 +312,6 @@ path.meacc{stroke-dasharray:none}
 .mk2.sel{width:40px;height:40px;border-width:3px;box-shadow:0 4px 16px rgba(16,24,32,.30)}
 .mk2.sel .mkc{font-size:13px}
 .mk2.sel .mkp{background:#101820;color:#fff;font-size:11px;padding:4px 6px}
-/* 위성 사진 위 — 흰 테두리·이름표가 사진에 묻히지 않게 한 겹 더 잡아 준다 */
-body.map-sat .mk2{border-width:2.5px;box-shadow:0 0 0 1.5px rgba(8,12,16,.42),0 3px 10px rgba(0,0,0,.5)}
-body.map-sat .mk2 .mknm{box-shadow:0 2px 9px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.85);border-color:rgba(0,0,0,.28)}
-body.map-sat .mk2 .mkp{box-shadow:0 0 0 1px rgba(255,255,255,.9),0 2px 8px rgba(0,0,0,.5)}
-body.map-sat .mk2.sel{box-shadow:0 0 0 2px rgba(255,255,255,.95),0 0 0 4px rgba(8,12,16,.5),0 6px 18px rgba(0,0,0,.5)}
-body.map-sat .mkcl{box-shadow:0 0 0 1.5px rgba(8,12,16,.4),0 3px 12px rgba(0,0,0,.5)}
 .mkcl{display:grid;place-items:center;border-radius:999px;background:#101820;color:#fff;font-weight:900;border:2.5px solid #fff;box-shadow:0 3px 12px rgba(40,25,10,.35);letter-spacing:-.3px}
 .mk.cluster{width:auto;min-width:34px;height:26px;border-radius:13px;transform:none;padding:0 8px;font-size:11px;font-weight:900}
 .mk.cluster b{transform:none}
@@ -467,7 +461,7 @@ try{
       <path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9h2.2a2.6 2.6 0 0 1 0 5.2H16"/>
       <path d="M7 4.5c.6-.6.6-1.4 0-2M10.5 4.5c.6-.6.6-1.4 0-2M14 4.5c.6-.6.6-1.4 0-2"/>
     </svg>
-    <b>커피값</b><span class="ver">1.0.0</span>
+    <b>커피값</b><span class="ver">1.0.1</span>
   </div>
   <div id="locPill"><i class="dot"></i><span id="locText">위치 확인 중…</span></div>
   <button id="adminBtn" aria-label="관리자 모드">
@@ -476,13 +470,9 @@ try{
 </header>
 
 <div id="mapCtrls">
-  <div class="mseg" id="modeSeg" role="group" aria-label="지도 종류">
-    <button type="button" id="modeSat" class="on" aria-pressed="true">위성</button>
-    <button type="button" id="modeNav" aria-pressed="false">3D지도</button>
-  </div>
   <div class="mseg pitch" id="pitchSeg" role="group" aria-label="지도 각도">
-    <button type="button" id="pitch2d" class="on" aria-pressed="true">2D</button>
-    <button type="button" id="pitch3d" aria-pressed="false">3D</button>
+    <button type="button" id="pitch2d" aria-pressed="false">2D</button>
+    <button type="button" id="pitch3d" class="on" aria-pressed="true">3D</button>
   </div>
   <button class="roundbtn" id="themeBtn" aria-label="야간 지도" aria-pressed="false" title="야간 지도">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.4 14.2A8.2 8.2 0 0 1 9.8 3.6a8.6 8.6 0 1 0 10.6 10.6Z"/></svg>
@@ -492,7 +482,7 @@ try{
   </button>
 </div>
 <div id="mapNotice" hidden aria-live="polite"><span id="mapNoticeMsg">지도 준비 중…</span><button id="mapRetry" type="button" hidden>다시 시도</button></div>
-<div id="mapCredits"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · 위성 <a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" target="_blank" rel="noopener">Esri, Maxar, Earthstar Geographics</a></div>
+<div id="mapCredits"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a></div>
 <div id="geobanner" hidden>
   <div class="txt" id="geoMsg"></div>
   <button id="retryGeo">위치 다시 요청</button>
@@ -564,8 +554,8 @@ try{
 
 <div id="toast"></div>
 
-<script src="secure-data.js?v=100" defer></script>
-<script src="auth.js?v=100" defer></script>
-<script src="app.js?v=100" defer></script>
+<script src="secure-data.js?v=101" defer></script>
+<script src="auth.js?v=101" defer></script>
+<script src="app.js?v=101" defer></script>
 </body>
 </html>
