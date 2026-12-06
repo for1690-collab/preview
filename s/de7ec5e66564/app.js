@@ -453,26 +453,233 @@ function renderSummary(list) {
   el.innerHTML = `<span class="s1">${parts.join(' · ')}</span>`;
 }
 
-/* ── 지도 (MapLibre GL · OpenFreeMap 벡터) ──────────────────────────────────
-   Leaflet + OSM 래스터 타일 → MapLibre GL JS + OpenFreeMap 벡터 타일(무료·열쇠 없음).
+/* ── 지도 (MapLibre GL · 실사 위성 하이브리드 + 3D 내비) ─────────────────────
+   v1.0.0: 위성 사진 위에 반투명 도로·도로명·동 이름·지하철역만 얹은 하이브리드와,
+   쿨그레이 바탕·3D 입체 건물·골드 도로의 테슬라 내비 스타일을 버튼 한 번으로 오간다.
+   · 타일은 전부 무료·열쇠 없음(Esri World Imagery · OpenFreeMap 벡터).
    · 엔진(약 800KB)은 첫 화면을 그린 뒤에 받는다 — 로컬 vendor 우선, 실패하면 CDN 한 번.
    · 먼저 빈 배경 스타일로 지도를 띄워 마커·목록·가격이 곧바로 뜨게 하고,
-     벡터 스타일은 그 뒤에 받는다. 타일이 안 와도(오프라인·느린 회선) 마커는 그대로 남는다.
-   · 엔진을 못 받아도 목록·상세·검색은 그대로 동작하고, 지도 자리에는 안내와 재시도 버튼만 남는다.
+     실제 스타일은 그 뒤에 세운다. 타일이 안 와도(오프라인·느린 회선) 마커는 그대로 남는다.
 */
 const MAPK = {
   js: 'vendor/maplibre/maplibre-gl.js',
   css: 'vendor/maplibre/maplibre-gl.css',
   cdnJs: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
   cdnCss: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
-  light: 'https://tiles.openfreemap.org/styles/bright',    // 라이트(기본)
-  dark: 'https://tiles.openfreemap.org/styles/fiord',       // 야간 모드
+  light: 'https://tiles.openfreemap.org/styles/bright',    // 비상 폴백(스타일을 못 세울 때)
+  dark: 'https://tiles.openfreemap.org/styles/fiord',
   loading: null, ready: false, styleOk: false, busy: false, styleFailed: false,
-  styleTimer: null, retried: false
+  styleTimer: null, retried: false, fallback: false
 };
-const MAPS = { dark: false, threeD: false };   // 야간·3D 는 기본 아님
+/* mode: 'sat' = 실사 위성 하이브리드(기본) · 'nav' = 3D 테슬라 내비 */
+const MAPS = { dark: false, threeD: false, mode: 'sat' };
+const MAP_MODE_KEY = 'cafegap.mapmode.v1';
 const MAP_BLUE = '#2563EB';                    // A안(클린 라이트) 파란 포인트
 const MAP_BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#F2F4F3' } }] };
+
+/* ── 공개·무료 타일 ── */
+const SAT_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const OFM_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
+const OFM_VECTOR = { type: 'vector', url: 'https://tiles.openfreemap.org/planet' };
+const NAME_KO = ['coalesce', ['get', 'name:ko'], ['get', 'name'], ['get', 'name:nonlatin'], ['get', 'name:latin']];
+const FONT = ['Noto Sans Regular'];
+
+/* 도로 선폭 — 배율에 따라 부드럽게 굵어진다 (짝수 인자 = 배율, 선폭) */
+function roadW() {
+  return ['interpolate', ['exponential', 1.2], ['zoom']].concat(Array.prototype.slice.call(arguments));
+}
+function roadLayer(id, classes, color, width, extra) {
+  return Object.assign({
+    id: id, type: 'line', source: 'openmaptiles', 'source-layer': 'transportation',
+    filter: ['all',
+      ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false],
+      ['match', ['get', 'class'], classes, true, false],
+      ['!=', ['get', 'brunnel'], 'tunnel']],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': color, 'line-width': width }
+  }, extra || {});
+}
+
+/* ── 1) 실사 위성 하이브리드 ────────────────────────────────────────────────
+   위성 사진은 그대로 두고, 그 위에 반투명 흰 도로선·도로명·동 이름·지하철역만 얹는다.
+   상가 아이콘·작은 시설 이름은 넣지 않아 브랜드 핀이 한눈에 돋보인다. */
+function satStyle() {
+  const dark = MAPS.dark;
+  const casing = dark ? 'rgba(6,10,14,.66)' : 'rgba(16,22,28,.48)';
+  const roadMinor = dark ? 'rgba(255,255,255,.54)' : 'rgba(255,255,255,.66)';
+  const roadMain = dark ? 'rgba(255,255,255,.78)' : 'rgba(255,255,255,.86)';
+  const gold = dark ? 'rgba(255,204,106,.86)' : 'rgba(255,214,128,.94)';
+  const halo = dark ? 'rgba(5,9,13,.92)' : 'rgba(10,15,20,.86)';
+  const txt = dark ? 'rgba(246,249,252,.92)' : '#FFFFFF';
+  const sub = dark ? 'rgba(226,236,246,.84)' : 'rgba(240,247,255,.92)';
+  return {
+    version: 8,
+    glyphs: OFM_GLYPHS,
+    sources: {
+      sat: {
+        type: 'raster', tiles: [SAT_TILES], tileSize: 256, maxzoom: 19,
+        attribution: 'Esri, Maxar, Earthstar Geographics'
+      },
+      openmaptiles: OFM_VECTOR
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': dark ? '#0A0E12' : '#0F151B' } },
+      { id: 'sat', type: 'raster', source: 'sat', paint: {
+        'raster-opacity': 1, 'raster-fade-duration': 160,
+        'raster-brightness-min': dark ? 0.02 : 0.06,
+        'raster-brightness-max': dark ? 0.42 : 1,
+        'raster-saturation': dark ? -0.35 : 0.06,
+        'raster-contrast': dark ? 0.18 : 0.05
+      } },
+
+      /* 도로 — 어두운 테두리 위에 반투명 흰 선(사진이 비쳐 보인다) */
+      roadLayer('sat-case-major', ['motorway', 'trunk'], casing, roadW(8, 1.5, 12, 3.8, 16, 7.2, 18, 12.6), { minzoom: 8 }),
+      roadLayer('sat-case-pri', ['primary', 'secondary'], casing, roadW(10, 1.1, 12, 2.8, 16, 5.3, 18, 10.2), { minzoom: 10 }),
+      roadLayer('sat-case-minor', ['tertiary', 'minor', 'service'], casing, roadW(13, 0.7, 14, 1.6, 16, 3.4, 18, 7.2), { minzoom: 13 }),
+      roadLayer('sat-road-major', ['motorway', 'trunk'], gold, roadW(8, 0.8, 12, 2.7, 16, 5.4, 18, 10.4), { minzoom: 8 }),
+      roadLayer('sat-road-pri', ['primary', 'secondary'], roadMain, roadW(10, 0.6, 12, 2, 16, 4.3, 18, 8.6)),
+      roadLayer('sat-road-minor', ['tertiary', 'minor', 'service'], roadMinor, roadW(13, 0.4, 14, 1.1, 16, 2.6, 18, 5.4), { minzoom: 13 }),
+      { id: 'sat-rail', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', minzoom: 13,
+        filter: ['all', ['==', ['get', 'class'], 'rail'], ['!=', ['get', 'brunnel'], 'tunnel']],
+        paint: { 'line-color': 'rgba(235,241,247,.5)', 'line-width': roadW(13, 0.6, 16, 1.1, 18, 1.9), 'line-dasharray': [2, 2] } },
+
+      /* 이름표 — 흰 글자 + 진한 테두리(네이버·카카오 위성 하이브리드와 같은 결) */
+      { id: 'sat-place', type: 'symbol', source: 'openmaptiles', 'source-layer': 'place', minzoom: 9,
+        filter: ['match', ['get', 'class'], ['city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood', 'hamlet'], true, false],
+        layout: { 'text-field': NAME_KO, 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 10, 11.5, 13, 13.5, 16, 15.5],
+          'text-max-width': 8, 'text-padding': 4, 'text-allow-overlap': false },
+        paint: { 'text-color': txt, 'text-halo-color': halo, 'text-halo-width': 2.2, 'text-halo-blur': 0.3 } },
+      { id: 'sat-roadname', type: 'symbol', source: 'openmaptiles', 'source-layer': 'transportation_name', minzoom: 12.5,
+        filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'], true, false],
+        layout: { 'symbol-placement': 'line', 'text-field': NAME_KO, 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 9.5, 15, 10.8, 17, 12.2],
+          'text-rotation-alignment': 'map', 'text-padding': 2, 'text-keep-upright': true },
+        paint: { 'text-color': txt, 'text-halo-color': halo, 'text-halo-width': 1.7, 'text-halo-blur': 0.2 } },
+      { id: 'sat-subway', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 13.2,
+        filter: ['all', ['has', 'name'],
+          ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
+          ['any',
+            ['match', ['get', 'subclass'], ['subway', 'station', 'halt'], true, false],
+            ['match', ['get', 'class'], ['rail', 'subway'], true, false]]],
+        layout: { 'text-field': NAME_KO, 'text-font': FONT, 'text-anchor': 'top', 'text-offset': [0, 0.3],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13.2, 9.5, 16, 11, 18, 12],
+          'text-max-width': 7, 'text-padding': 3, 'text-allow-overlap': false },
+        paint: { 'text-color': sub, 'text-halo-color': 'rgba(18,44,84,.92)', 'text-halo-width': 1.7 } },
+      { id: 'sat-poi-major', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 15.8,
+        filter: ['all', ['has', 'name'],
+          ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
+          ['match', ['get', 'class'], ['townhall', 'university', 'museum', 'theatre', 'library', 'park',
+            'stadium', 'shopping_mall', 'department_store', 'marketplace', 'airport', 'ferry_terminal'], true, false]],
+        layout: { 'text-field': NAME_KO, 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 15.4, 9.5, 17, 10.8, 18, 12],
+          'text-max-width': 9, 'text-padding': 3, 'text-allow-overlap': false },
+        paint: { 'text-color': 'rgba(255,255,255,.94)', 'text-halo-color': halo, 'text-halo-width': 1.5 } }
+    ]
+  };
+}
+
+/* ── 2) 3D 테슬라 내비 (벡터) ────────────────────────────────────────────────
+   쿨그레이 바탕 · 실제 높이의 3D 건물 · 흰색/골드 도로 · 정돈된 공원·하천 ·
+   동 이름과 도로명만 남긴다(상가 POI 는 넣지 않는다). */
+function navStyle() {
+  const dark = MAPS.dark;
+  const C = dark ? {
+    bg: '#12171D', land: '#171D25', park: '#1A2721', grass: '#1C2822', water: '#132533', waterline: '#1B3346',
+    bld: ['#2A323D', '#313A47', '#3A4553', '#46525F'], casing: '#05080C',
+    minor: '#44505E', pri: '#586675', gold: '#AC8A3C', rail: '#3A4450',
+    label: '#CBD5E0', roadlabel: '#909DAC', halo: '#0C1117'
+  } : {
+    bg: '#F3F4F6', land: '#ECEFF3', park: '#D8E5DA', grass: '#D6E3D9', water: '#C2D8E6', waterline: '#B0CBDB',
+    bld: ['#FFFFFF', '#FCFDFE', '#F6F9FB', '#EEF2F7'], casing: '#BFC8D3',
+    minor: '#FFFFFF', pri: '#FFFFFF', gold: '#F0B94F', rail: '#CBD4DE',
+    label: '#2C3440', roadlabel: '#4D596B', halo: '#FFFFFF'
+  };
+  const H = ['coalesce', ['get', 'render_height'], ['get', 'height'], 7];
+  const B = ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0];
+  return {
+    version: 8,
+    glyphs: OFM_GLYPHS,
+    light: { anchor: 'viewport', color: '#FFFFFF', intensity: 0.22 },
+    sources: { openmaptiles: OFM_VECTOR },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': C.bg } },
+      { id: 'nav-landuse', type: 'fill', source: 'openmaptiles', 'source-layer': 'landuse', minzoom: 9,
+        filter: ['match', ['get', 'class'], ['residential', 'neighbourhood', 'commercial', 'retail', 'industrial'], true, false],
+        paint: { 'fill-color': C.land, 'fill-opacity': 0.9 } },
+      { id: 'nav-park', type: 'fill', source: 'openmaptiles', 'source-layer': 'park',
+        filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false],
+        paint: { 'fill-color': C.park, 'fill-opacity': 1 } },
+      { id: 'nav-grass', type: 'fill', source: 'openmaptiles', 'source-layer': 'landcover', minzoom: 9,
+        filter: ['match', ['get', 'class'], ['grass', 'wood', 'scrub'], true, false],
+        paint: { 'fill-color': C.grass, 'fill-opacity': 0.95 } },
+      { id: 'nav-water', type: 'fill', source: 'openmaptiles', 'source-layer': 'water',
+        filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'fill-color': C.water } },
+      { id: 'nav-waterway', type: 'line', source: 'openmaptiles', 'source-layer': 'waterway', minzoom: 10,
+        paint: { 'line-color': C.waterline, 'line-width': roadW(11, 0.6, 14, 1.5, 18, 3.6) } },
+
+      /* 건물 바닥(2D) — 3D 로 기울여도 발자국이 또렷하게 남는다 */
+      { id: 'nav-bld-flat', type: 'fill', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
+        paint: { 'fill-color': dark ? '#1E252E' : '#F5F8FB', 'fill-opacity': 1 } },
+      /* 3D 건물 — 실제 높이(render_height)와 정점 음영으로 입체감을 준다 */
+      { id: 'nav-bld', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
+        paint: {
+          'fill-extrusion-color': ['interpolate', ['linear'], H,
+            0, C.bld[0], 12, C.bld[1], 30, C.bld[2], 70, C.bld[3]],
+          'fill-extrusion-height': H,
+          'fill-extrusion-base': B,
+          'fill-extrusion-opacity': 0.98,
+          'fill-extrusion-vertical-gradient': true
+        } },
+
+      /* 도로 — 회색 테두리 + 흰색(골드 간선) */
+      roadLayer('nav-case-major', ['motorway', 'trunk', 'primary'], C.casing, roadW(7, 1.8, 12, 4.2, 16, 8, 18, 16), { minzoom: 6 }),
+      roadLayer('nav-case-pri', ['secondary', 'tertiary'], C.casing, roadW(11, 1.2, 13, 2.8, 16, 6, 18, 12)),
+      roadLayer('nav-case-minor', ['minor', 'service'], C.casing, roadW(13, 0.8, 15, 2.3, 17, 5, 18, 8.2), { minzoom: 13 }),
+      roadLayer('nav-road-major', ['motorway', 'trunk', 'primary'], C.gold, roadW(7, 1, 12, 3, 16, 6.2, 18, 13.6), { minzoom: 6 }),
+      roadLayer('nav-road-pri', ['secondary', 'tertiary'], C.pri, roadW(11, 0.7, 13, 2, 16, 4.8, 18, 10)),
+      roadLayer('nav-road-minor', ['minor', 'service'], C.minor, roadW(13, 0.5, 15, 1.6, 17, 3.8, 18, 6.8), { minzoom: 13 }),
+      { id: 'nav-bld-outline', type: 'line', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14.5,
+        paint: { 'line-color': dark ? '#39434F' : '#D5DDE6', 'line-width': 0.7, 'line-opacity': 0.9 } },
+      { id: 'nav-rail', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', minzoom: 12,
+        filter: ['all', ['==', ['get', 'class'], 'rail'], ['!=', ['get', 'brunnel'], 'tunnel']],
+        paint: { 'line-color': C.rail, 'line-width': roadW(12, 0.6, 16, 1.2, 18, 2) } },
+
+      /* 이름표 — 동 이름·도로명·지하철역만 깔끔하게 */
+      { id: 'nav-place', type: 'symbol', source: 'openmaptiles', 'source-layer': 'place', minzoom: 9,
+        filter: ['match', ['get', 'class'], ['city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood', 'hamlet'], true, false],
+        layout: { 'text-field': NAME_KO, 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 10, 11, 13, 13, 16, 15],
+          'text-letter-spacing': 0.02, 'text-max-width': 8, 'text-padding': 5, 'text-allow-overlap': false },
+        paint: { 'text-color': C.label, 'text-halo-color': C.halo, 'text-halo-width': 1.8 } },
+      { id: 'nav-roadname', type: 'symbol', source: 'openmaptiles', 'source-layer': 'transportation_name', minzoom: 13,
+        filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor'], true, false],
+        layout: { 'symbol-placement': 'line', 'text-field': NAME_KO, 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 9.5, 15, 10.8, 17, 12],
+          'text-rotation-alignment': 'map', 'text-padding': 3, 'text-keep-upright': true },
+        paint: { 'text-color': C.roadlabel, 'text-halo-color': C.halo, 'text-halo-width': 1.4 } },
+      { id: 'nav-subway', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 13.2,
+        filter: ['all', ['has', 'name'],
+          ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
+          ['any',
+            ['match', ['get', 'subclass'], ['subway', 'station', 'halt'], true, false],
+            ['match', ['get', 'class'], ['rail', 'subway'], true, false]]],
+        layout: { 'text-field': NAME_KO, 'text-font': FONT, 'text-anchor': 'top', 'text-offset': [0, 0.3],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13.2, 9.5, 16, 11, 18, 12],
+          'text-max-width': 7, 'text-padding': 4, 'text-allow-overlap': false },
+        paint: { 'text-color': dark ? '#9FB6D4' : '#4B6382', 'text-halo-color': C.halo, 'text-halo-width': 1.4 } },
+      { id: 'nav-poi', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 15.2,
+        filter: ['all', ['has', 'name'],
+          ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
+          ['match', ['get', 'class'], ['park', 'university', 'townhall', 'library', 'museum',
+            'stadium', 'shopping_mall', 'theatre'], true, false]],
+        layout: { 'text-field': NAME_KO, 'text-font': FONT,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 15.2, 9.5, 17, 10.5],
+          'text-max-width': 9, 'text-padding': 4, 'text-allow-overlap': false },
+        paint: { 'text-color': dark ? '#AEB9C7' : '#7A8696', 'text-halo-color': C.halo, 'text-halo-width': 1.2 } }
+    ]
+  };
+}
 
 function mapLinkOnce(href) {
   return new Promise((res) => {
@@ -571,11 +778,11 @@ function setupMap() {
   try {
     m = new maplibregl.Map({
       container: 'map',
-      style: MAP_BLANK,                  // 빈 배경으로 먼저 띄운다 — 벡터 스타일은 곧이어
+      style: MAP_BLANK,                  // 빈 배경으로 먼저 띄운다 — 실제 스타일은 곧이어
       center: [S.center.lng, S.center.lat],
       zoom: 11,
       pitch: MAPS.threeD ? 55 : 0,
-      bearing: MAPS.threeD ? -20 : 0,
+      bearing: MAPS.threeD ? -15 : 0,
       attributionControl: false,          // 저작자 표기는 화면 아래 고정 칩(#mapCredits)으로 최소 표기
       fadeDuration: 120,
       maxPitch: 70,
@@ -593,13 +800,13 @@ function setupMap() {
   window.__mapErrors = [];
   window.__mapState = () => ({
     engine: 'maplibre', ready: MAPK.ready, styleOk: MAPK.styleOk, styleFailed: MAPK.styleFailed,
-    dark: MAPS.dark, threeD: MAPS.threeD, markers: Object.keys(S.markers).length,
-    movedByUser: S.movedByUser, flying: S.flying
+    dark: MAPS.dark, threeD: MAPS.threeD, mode: MAPS.mode, fallback: MAPK.fallback,
+    markers: Object.keys(S.markers).length, movedByUser: S.movedByUser, flying: S.flying
   });
   m.on('error', (e) => {
     const msg = e && e.error ? (e.error.message || String(e.error)) : String(e);
     if (window.__mapErrors.length < 40) window.__mapErrors.push(msg);
-    // 벡터 스타일 자체를 못 받은 경우(오프라인 등)만 안내 — 타일 한 장 실패로는 띄우지 않는다
+    // 스타일 자체를 못 세운 경우(오프라인 등)만 안내 — 타일 한 장 실패로는 띄우지 않는다
     if (MAPK.styleOk || MAPK.styleFailed) return;
     clearTimeout(MAPK.graceTimer);
     MAPK.graceTimer = setTimeout(() => { if (!MAPK.styleOk) mapStyleFailed(); }, 2500);
@@ -622,7 +829,7 @@ function setupMap() {
     try { drawMe(); drawRadiusCircle(); } catch (e) {}   // 타일이 없어도 내 위치 점은 뜨게
     try { drawMarkers(visibleStores()); } catch (e) {}
     try { replayView(); } catch (e) {}
-    // 빈 배경을 한 프레임 그린 뒤 벡터 스타일·타일을 받는다(첫 화면 체감 보호)
+    // 빈 배경을 한 프레임 그린 뒤 실제 스타일·타일을 세운다(첫 화면 체감 보호)
     setTimeout(loadFullStyle, 60);
   });
   m.on('style.load', () => {
@@ -638,21 +845,30 @@ function setupMap() {
   });
 }
 
-/* 지금 테마의 벡터 스타일을 받는다. 실패하면 빈 배경 위에 마커만 남기고 안내한다. */
+/* 지금 모드·테마의 스타일을 세운다. 실패하면 폴백 스타일 한 번, 그것도 안 되면 마커만 남긴다. */
 function loadFullStyle() {
   if (!S.map || !MAPK.ready) return;
-  const url = MAPS.dark ? MAPK.dark : MAPK.light;
+  const style = MAPS.mode === 'nav' ? navStyle() : satStyle();
   MAPK.busy = true; MAPK.styleOk = false; MAPK.styleFailed = false;
   clearTimeout(MAPK.styleTimer);
   MAPK.styleTimer = setTimeout(() => { if (!MAPK.styleOk) mapStyleFailed(); }, 15000);
   try {
-    S.map.setStyle(url, { diff: false });
+    S.map.setStyle(style, { diff: false });
   } catch (e) { mapStyleFailed(); }
 }
 function mapStyleFailed() {
   if (MAPK.styleFailed) return;
   MAPK.styleFailed = true; MAPK.styleOk = false; MAPK.busy = false;
   clearTimeout(MAPK.styleTimer);
+  // 마지막 수단 — 검증된 OpenFreeMap 공개 스타일로 한 번만 다시 시도한다
+  if (!MAPK.fallback && S.map) {
+    MAPK.fallback = true;
+    try {
+      S.map.setStyle(MAPS.dark ? MAPK.dark : MAPK.light, { diff: false });
+      MAPK.styleTimer = null;
+      return;
+    } catch (e) { /* 아래 안내로 넘어간다 */ }
+  }
   drawMarkers(visibleStores());          // 마커는 빈 배경 위에서도 그대로 보인다
   mapNotice('지도를 불러오지 못했습니다.', true);
 }
@@ -665,11 +881,11 @@ function replayView() {
   if (S.pendingFit) { S.pendingFit = false; fitView(visibleStores()); }
 }
 
-/* 한글 라벨 우선 — 원 타일의 '영문+한글' 겹침을 줄인다 */
+/* ── 폴백(OpenFreeMap 공개 스타일)일 때만 쓰는 옛 보정들 ── */
 function koreanLabels() {
   try {
     const st = S.map.getStyle(); if (!st || !st.layers) return;
-    const kor = ['coalesce', ['get', 'name:ko'], ['get', 'name'], ['get', 'name:latin'], ['get', 'name_en']];
+    const kor = ['coalesce', ['get', 'name:ko'], ['get', 'name'], ['get', 'name:nonlatin'], ['get', 'name:latin'], ['get', 'name_en']];
     st.layers.forEach((l) => {
       if (l.type !== 'symbol') return;
       const tf = l.layout && l.layout['text-field'];
@@ -687,14 +903,17 @@ function firstSymbolId() {
     return l ? l.id : undefined;
   } catch (e) { return undefined; }
 }
-/* 스타일을 새로 받았을 때: 한글 라벨 + 건물 처리(3D 는 압출, 2D 는 원래 평면) */
+function mapSrc() {
+  const st = (S.map && S.map.getStyle()) || {};
+  const srcs = Object.keys(st.sources || {});
+  return srcs.indexOf('openmaptiles') >= 0 ? 'openmaptiles' : (srcs[0] || null);
+}
 function addDongLabels() {
   try {
     const m = S.map; if (!m || m.getLayer('donglabels')) return;
-    const st = m.getStyle() || {}; const srcs = Object.keys(st.sources || {});
-    if (!srcs.length) return;
-    const src = srcs.indexOf('openmaptiles') >= 0 ? 'openmaptiles' : srcs[0];
-    let font = ['Noto Sans Regular'];
+    const src = mapSrc(); if (!src) return;
+    const st = m.getStyle() || {};
+    let font = FONT;
     const sym = (st.layers || []).find((l) => l.type === 'symbol' && l.layout && l.layout['text-font']);
     if (sym) font = sym.layout['text-font'];
     m.addLayer({
@@ -702,8 +921,7 @@ function addDongLabels() {
       filter: ['match', ['get', 'class'],
         ['city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood', 'hamlet'], true, false],
       layout: {
-        'text-field': ['coalesce', ['get', 'name:ko'], ['get', 'name']],
-        'text-font': font,
+        'text-field': NAME_KO, 'text-font': font,
         'text-size': ['interpolate', ['linear'], ['zoom'], 10, 11, 13, 13, 16, 14],
         'text-max-width': 8, 'text-padding': 2, 'text-allow-overlap': false
       },
@@ -714,20 +932,15 @@ function addDongLabels() {
     }, firstSymbolId());
   } catch (e) {}
 }
-
 function enrichStyle() {
   try {
     const m = S.map; const st = m.getStyle() || {};
-    const srcs = Object.keys(st.sources || {});
-    const src = srcs.indexOf('openmaptiles') >= 0 ? 'openmaptiles' : srcs[0];
+    const src = mapSrc();
     let hasBld = false;
     (st.layers || []).forEach((l) => {
       const id = (l.id || '').toLowerCase(), sl = l['source-layer'] || '';
       if ((sl === 'water' || sl === 'waterway') && l.type === 'fill') {
         try { m.setPaintProperty(l.id, 'fill-color', MAPS.dark ? '#132A3C' : '#A8D3EC'); } catch (e) {}
-      }
-      if (sl === 'waterway' && l.type === 'line') {
-        try { m.setPaintProperty(l.id, 'line-color', MAPS.dark ? '#15384F' : '#9CCAE6'); } catch (e) {}
       }
       if (sl === 'building' && l.type === 'fill') {
         hasBld = true;
@@ -735,13 +948,6 @@ function enrichStyle() {
           m.setPaintProperty(l.id, 'fill-color', MAPS.dark ? '#2C2825' : '#EFE6DA');
           m.setPaintProperty(l.id, 'fill-opacity', 0.95);
         } catch (e) {}
-      }
-      if ((sl === 'park' || sl === 'landcover' || sl === 'landuse') && l.type === 'fill') {
-        if (/park|grass|wood|forest|garden|pitch/i.test(id)) {
-          try { m.setPaintProperty(l.id, 'fill-color', MAPS.dark ? '#1F3A2A' : '#CFE7C6'); } catch (e) {}
-        }
-        try { m.setLayoutProperty(l.id, 'visibility', 'visible'); } catch (e) {}
-        if (/park|grass|wood|forest/.test(id)) { try { m.setPaintProperty(l.id, 'fill-opacity', 0.85); } catch (e) {} }
       }
     });
     if (!hasBld && src) {
@@ -752,79 +958,26 @@ function enrichStyle() {
     }
   } catch (e) {}
 }
-
-
-/* 지도가 허전해 보이지 않게: 주변 시설 라벨·건물 윤곽·땅 쓰임·지번을 더 그린다 */
-function mapSrc() {
-  const st = S.map.getStyle() || {};
-  const srcs = Object.keys(st.sources || {});
-  return srcs.indexOf('openmaptiles') >= 0 ? 'openmaptiles' : (srcs[0] || null);
-}
-function mapFont() {
-  const st = S.map.getStyle() || {};
-  const sym = (st.layers || []).find((l) => l.type === 'symbol' && l.layout && l.layout['text-font']);
-  return sym ? sym.layout['text-font'] : ['Noto Sans Regular'];
-}
 function addDetailLayers() {
   try {
     const m = S.map; if (!m) return;
     const src = mapSrc(); if (!src) return;
-    const font = mapFont();
-    const has = (id) => !!m.getLayer(id);
-    const before = firstSymbolId();
-    if (!has('landuse-soft')) {
+    if (!m.getLayer('poilabels')) {
       m.addLayer({
-        id: 'landuse-soft', type: 'fill', source: src, 'source-layer': 'landuse', minzoom: 12,
-        filter: ['match', ['get', 'class'], ['residential', 'neighbourhood', 'commercial', 'retail', 'industrial'], true, false],
-        paint: { 'fill-color': MAPS.dark ? '#232A33' : '#F7F2EA', 'fill-opacity': 0.55 }
-      }, before);
-    }
-    if (!has('bldoutline')) {
-      m.addLayer({
-        id: 'bldoutline', type: 'line', source: src, 'source-layer': 'building', minzoom: 13.5,
-        paint: { 'line-color': MAPS.dark ? '#3A4557' : '#DFD3C2', 'line-width': 0.6, 'line-opacity': 0.8 }
-      }, firstSymbolId());
-    }
-    const poiTiers = [
-      { id: 'poilabels', minzoom: 13.5, pad: 1.5,
-        cls: ['cafe', 'restaurant', 'fast_food', 'convenience', 'supermarket', 'school', 'kindergarten',
-              'hospital', 'pharmacy', 'bank', 'park', 'parking', 'subway', 'bus', 'railway', 'townhall',
-              'library', 'marketplace', 'department_store', 'lodging', 'attraction'] },
-      { id: 'poilabels2', minzoom: 15, pad: 1,
-        cls: ['bar', 'pub', 'bakery', 'butcher', 'greengrocer', 'clinic', 'post', 'fuel', 'sports_centre',
-              'fitness_centre', 'beauty', 'hairdresser', 'clothes', 'electronics', 'hardware', 'laundry',
-              'florist', 'gift', 'stationery', 'books', 'shoes', 'sports', 'mobile_phone', 'optician',
-              'veterinary', 'dentist', 'doctors', 'police', 'fire_station', 'government', 'variety_store',
-              'toys', 'travel_agency', 'estate_agent', 'insurance', 'office', 'car_repair', 'car', 'bicycle',
-              'museum', 'theatre', 'cinema', 'place_of_worship', 'social_facility', 'college', 'university'] }
-    ];
-    poiTiers.forEach((t) => {
-      if (has(t.id)) return;
-      m.addLayer({
-        id: t.id, type: 'symbol', source: src, 'source-layer': 'poi', minzoom: t.minzoom,
-        filter: ['all', ['has', 'name'], ['match', ['get', 'class'], t.cls, true, false]],
-        layout: {
-          'text-field': ['coalesce', ['get', 'name:ko'], ['get', 'name']],
-          'text-font': font,
+        id: 'poilabels', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 14,
+        filter: ['all', ['has', 'name'], ['match', ['get', 'class'],
+          ['cafe', 'restaurant', 'convenience', 'school', 'hospital', 'pharmacy', 'bank', 'park',
+            'subway', 'bus', 'railway', 'townhall', 'library', 'marketplace'], true, false]],
+        layout: { 'text-field': NAME_KO, 'text-font': FONT,
           'text-size': ['interpolate', ['linear'], ['zoom'], 14, 9.5, 16, 11, 18, 12.5],
-          'text-max-width': 9, 'text-padding': t.pad, 'text-allow-overlap': false
-        },
+          'text-max-width': 9, 'text-padding': 1.5, 'text-allow-overlap': false },
         paint: { 'text-color': MAPS.dark ? '#9EAAB8' : '#7A7064',
                  'text-halo-color': MAPS.dark ? 'rgba(20,24,30,.9)' : 'rgba(255,255,255,.95)',
                  'text-halo-width': 1.5 }
       }, firstSymbolId());
-    });
-    if (!has('hnlabels') && m.getSource(src) && (m.getStyle().layers || []).some((l) => l['source-layer'] === 'housenumber')) {
-      m.addLayer({
-        id: 'hnlabels', type: 'symbol', source: src, 'source-layer': 'housenumber', minzoom: 17,
-        layout: { 'text-field': ['coalesce', ['get', 'housenumber'], ['get', 'addr:housenumber'], ['get', 'name']],
-                  'text-font': font, 'text-size': 9.5, 'text-padding': 2 },
-        paint: { 'text-color': '#A2988A', 'text-halo-color': 'rgba(255,255,255,.9)', 'text-halo-width': 1.2 }
-      }, firstSymbolId());
     }
   } catch (e) {}
 }
-
 
 /* 사용자 입장의 첫 질문은 "여기가 어디냐" — 동 이름을 우리 데이터로 직접 띄운다.
    (타일의 place 레이어는 한국 동 이름이 거의 비어 있다) */
@@ -850,97 +1003,94 @@ function dongGeoJson() {
 }
 function addDongNames() {
   try {
-    const m = S.map; if (!m) return;
+    const m = S.map; if (!m || !MAPK.styleOk) return;
     const data = dongGeoJson();
+    const sat = MAPS.mode === 'sat' && !MAPK.fallback;
+    const ink = sat ? 'rgba(255,255,255,.96)' : (MAPS.dark ? '#C3CDD8' : '#4E463C');
+    const halo = sat ? 'rgba(9,14,19,.88)' : (MAPS.dark ? 'rgba(15,20,26,.9)' : 'rgba(255,255,255,.94)');
     if (m.getSource('dongnames')) {
       m.getSource('dongnames').setData(data);
-    } else {
-      m.addSource('dongnames', { type: 'geojson', data });
-      m.addLayer({
-        id: 'dongname', type: 'symbol', source: 'dongnames', minzoom: 11, maxzoom: 17.6,
-        layout: {
-          'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 12, 12, 15, 15.5, 17, 17],
-          'text-letter-spacing': 0.06, 'text-allow-overlap': false, 'text-padding': 8
-        },
-        paint: { 'text-color': MAPS.dark ? '#B9C3CF' : '#5A5147',
-                 'text-halo-color': MAPS.dark ? 'rgba(18,22,28,.85)' : 'rgba(255,255,255,.92)',
-                 'text-halo-width': 2 }
-      }, firstSymbolId());
-    }
-    /* 큰길 이름은 사용자가 먼저 찾는 표지 — 타일 기본값보다 크고 진하게 */
-    (m.getStyle().layers || []).forEach((l) => {
-      if (l['source-layer'] === 'transportation_name' && l.type === 'symbol') {
-        try {
-          m.setLayoutProperty(l.id, 'text-size',
-            ['interpolate', ['linear'], ['zoom'], 12, 10, 14, 11.5, 16, 13, 18, 14]);
-          m.setPaintProperty(l.id, 'text-color', MAPS.dark ? '#C7D0DA' : '#6A5F52');
-          m.setPaintProperty(l.id, 'text-halo-color', MAPS.dark ? 'rgba(18,22,28,.85)' : 'rgba(255,255,255,.95)');
-          m.setPaintProperty(l.id, 'text-halo-width', 1.8);
-        } catch (e) {}
+      if (m.getLayer('dongname')) {
+        m.setPaintProperty('dongname', 'text-color', ink);
+        m.setPaintProperty('dongname', 'text-halo-color', halo);
       }
-    });
+      return;
+    }
+    m.addSource('dongnames', { type: 'geojson', data });
+    m.addLayer({
+      id: 'dongname', type: 'symbol', source: 'dongnames', minzoom: 11, maxzoom: 17.6,
+      layout: {
+        'text-field': ['get', 'name'], 'text-font': FONT,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 12, 12, 15, 15.5, 17, 17],
+        'text-letter-spacing': 0.06, 'text-allow-overlap': false, 'text-padding': 8
+      },
+      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 2 }
+    }, firstSymbolId());
   } catch (e) {}
 }
 
 function decorateStyle() {
   if (!S.map || !MAPK.styleOk) return;
-  koreanLabels();
-  addDongLabels();
-  enrichStyle();
-  addDetailLayers();
+  if (MAPK.fallback) {                   // 폴백 스타일은 옛 보정을 그대로 입힌다
+    koreanLabels(); addDongLabels(); enrichStyle(); addDetailLayers();
+  }
   addDongNames();
-  try {
-    const m = S.map;
-    if (m.getLayer('bld3d')) m.removeLayer('bld3d');
-    if (m.getLayer('building-3d')) m.setLayoutProperty('building-3d', 'visibility', MAPS.threeD ? 'none' : 'visible');
-    if (MAPS.threeD) {
-      const before = firstSymbolId();
-      m.addLayer({
-        id: 'bld3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
-        paint: {
-          'fill-extrusion-color': MAPS.dark
-            ? ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 12],
-                0, '#242d42', 18, '#2c3750', 45, '#36425e', 90, '#414f6d']
-            : ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 12],
-                0, '#f4f6f8', 18, '#e7ebef', 45, '#d8dee5', 90, '#c9d1da'],
-          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['*', ['coalesce', ['get', 'height'], 9], 1], 9],
-          'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-          'fill-extrusion-opacity': 0.94
-        }
-      }, before);
-    }
-  } catch (e) {}
 }
 
-/* 야간 모드(기본 아님) — 지도 스타일만 바꾸고 화면 UI 는 그대로 */
+/* 지도 모드(위성 ↔ 3D지도)·야간·각도 버튼 상태를 한곳에서 맞춘다 */
+function syncMapBtns() {
+  const sat = MAPS.mode !== 'nav';
+  const set = (id, on) => { const b = $('#' + id); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } };
+  set('modeSat', sat); set('modeNav', !sat);
+  set('pitch2d', !MAPS.threeD); set('pitch3d', MAPS.threeD);
+  set('themeBtn', MAPS.dark);
+  document.body.classList.toggle('map-sat', sat);
+  document.body.classList.toggle('map-dark', MAPS.dark);
+}
+
+/* 위성(실사 하이브리드) ↔ 3D지도(테슬라 내비) — 누르면 스타일과 시점을 함께 바꾼다 */
+function setMapMode(mode) {
+  const next = mode === 'nav' ? 'nav' : 'sat';
+  if (MAPS.mode === next && MAPK.styleOk) return;
+  MAPS.mode = next;
+  MAPK.fallback = false;
+  store.set(MAP_MODE_KEY, next);
+  MAPS.threeD = (next === 'nav');
+  store.set('cafegap.map3d.v1', MAPS.threeD);
+  syncMapBtns();
+  if (!S.map || !MAPK.ready) return;
+  try {
+    S.map.stop();
+    S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: MAPS.threeD ? -15 : 0, duration: 700, essential: true });
+  } catch (e) {}
+  loadFullStyle();
+}
+
+/* 야간 모드 — 같은 모드에서 사진은 어둡게, 벡터는 야간 팔레트로 */
 function setMapTheme(dark) {
   MAPS.dark = !!dark;
-  document.body.classList.toggle('map-dark', MAPS.dark);
-  const btn = $('#themeBtn');
-  if (btn) { btn.classList.toggle('on', MAPS.dark); btn.setAttribute('aria-pressed', MAPS.dark ? 'true' : 'false'); }
+  MAPK.fallback = false;
   store.set('cafegap.mapstyle.v1', MAPS.dark ? 'dark' : 'light');
+  syncMapBtns();
   if (!S.map || !MAPK.ready) return;
   loadFullStyle();
 }
-/* 3D(기울이기, 기본 아님) — 성능 부담이 있어 선택 버튼으로만 */
+/* 2D ↔ 3D 각도(피치) — 기본은 2D, 3D지도로 들어가면 55° */
 function setMap3D(on) {
   MAPS.threeD = !!on;
-  const btn = $('#tiltBtn');
-  if (btn) { btn.classList.toggle('on', MAPS.threeD); btn.setAttribute('aria-pressed', MAPS.threeD ? 'true' : 'false'); }
   store.set('cafegap.map3d.v1', MAPS.threeD);
+  syncMapBtns();
   if (!S.map || !MAPK.ready) return;
   try {
-    S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: MAPS.threeD ? -20 : 0, duration: 800, essential: true });
+    S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: MAPS.threeD ? -15 : 0, duration: 800, essential: true });
   } catch (e) {}
-  decorateStyle();
 }
 function restoreMapPrefs() {
   MAPS.dark = store.get('cafegap.mapstyle.v1', 'light') === 'dark';
-  MAPS.threeD = store.get('cafegap.map3d.v1', false) === true;
-  document.body.classList.toggle('map-dark', MAPS.dark);
-  const tb = $('#themeBtn'); if (tb) { tb.classList.toggle('on', MAPS.dark); tb.setAttribute('aria-pressed', MAPS.dark ? 'true' : 'false'); }
-  const tt = $('#tiltBtn'); if (tt) { tt.classList.toggle('on', MAPS.threeD); tt.setAttribute('aria-pressed', MAPS.threeD ? 'true' : 'false'); }
+  MAPS.mode = store.get(MAP_MODE_KEY, 'sat') === 'nav' ? 'nav' : 'sat';
+  const saved3d = store.get('cafegap.map3d.v1', null);
+  MAPS.threeD = saved3d === null ? (MAPS.mode === 'nav') : saved3d === true;
+  syncMapBtns();
 }
 
 /* 지도 캔버스 크기(MapLibre 에는 getSize 가 없어 컨테이너에서 읽는다) */
@@ -2001,8 +2151,12 @@ function bindUI() {
     else locate(true);
   };
   $('#retryGeo').onclick = () => locate(true);
-  const tb = $('#themeBtn'); if (tb) tb.onclick = () => setMapTheme(!MAPS.dark);   // 야간 지도(기본 아님)
-  const tt = $('#tiltBtn'); if (tt) tt.onclick = () => setMap3D(!MAPS.threeD);     // 3D 기울이기(기본 아님)
+  const tb = $('#themeBtn'); if (tb) tb.onclick = () => setMapTheme(!MAPS.dark);   // 야간 지도
+  const ms = $('#modeSat'); if (ms) ms.onclick = () => setMapMode('sat');           // 실사 위성 하이브리드
+  const mn = $('#modeNav'); if (mn) mn.onclick = () => setMapMode('nav');           // 3D 테슬라 내비
+  const p2 = $('#pitch2d'); if (p2) p2.onclick = () => setMap3D(false);             // 2D 각도
+  const p3 = $('#pitch3d'); if (p3) p3.onclick = () => setMap3D(true);              // 3D 각도
+  const tt = $('#tiltBtn'); if (tt) tt.onclick = () => setMap3D(!MAPS.threeD);     // 옛 버튼 호환
 }
 
 /* ── 위치 ── */
