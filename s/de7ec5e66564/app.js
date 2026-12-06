@@ -801,6 +801,7 @@ function setupMap() {
     drawMe();
     drawRadiusCircle();
     drawMarkers(visibleStores());
+    if (NAV.on) { try { navDrawRoute(); navHudRefresh(); } catch (e) {} }   // 스타일을 새로 세워도 경로선을 다시 깐다
   });
 }
 
@@ -1572,6 +1573,7 @@ function render() {
   const rn = $('#regionName');
   if (rn) rn.textContent = S.regionLabel || '지역 선택';
   if (S.pendingFit) { S.pendingFit = false; fitView(list); }
+  updateNavFab();
 }
 
 /* ── 상세 ── */
@@ -1669,10 +1671,12 @@ function renderDetail(s) {
     </div>
     ${others.length ? `<div class="panel"><h2>같은 브랜드 다른 매장<span class="hint">매장마다 가격이 다릅니다</span></h2><div class="samebrand">${sbRows}</div></div>` : ''}
     <div class="actions">
-      ${isAdminUser() ? '<button class="btn primary" id="detailEdit">가격 수정 (관리자)</button>' : ''}
+      <button class="btn navbtn" id="detailNav"><span class="nvic" aria-hidden="true">🧭</span>길안내</button>
       <button class="btn ghost" id="detailGoRegion">이 지역 지도 열기</button>
-    </div>`;
+    </div>
+    ${isAdminUser() ? '<div class="actions"><button class="btn primary" id="detailEdit">가격 수정 (관리자)</button></div>' : ''}`;
   if ($('#detailEdit')) $('#detailEdit').onclick = () => { openAdmin(); S.adminStoreId = s.id; renderEditor(s.id); };
+  if ($('#detailNav')) $('#detailNav').onclick = () => startNav(s.id);
   $('#detailGoRegion').onclick = () => {
     $('#detailPage').classList.remove('open');
     $('#detailPage').setAttribute('aria-hidden', 'true');
@@ -2141,6 +2145,7 @@ function bindUI() {
       $(`#${p}`).classList.remove('open');
       $(`#${p}`).setAttribute('aria-hidden', 'true');
       if (p === 'adminPage') S.adminStoreId = null;
+      updateNavFab();
     };
   });
   $('#adminBtn').onclick = openAdmin;
@@ -2158,7 +2163,720 @@ function bindUI() {
   const p2 = $('#pitch2d'); if (p2) p2.onclick = () => setMap3D(false);             // 2D 각도
   const p3 = $('#pitch3d'); if (p3) p3.onclick = () => setMap3D(true);              // 3D 각도
   const tt = $('#tiltBtn'); if (tt) tt.onclick = () => setMap3D(!MAPS.threeD);     // 옛 버튼 호환
+  bindNavUI();                     // 길안내 HUD·매장 길안내 버튼
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   길안내 — 리얼리티 3D 네비게이션 (v1.0.2)
+   · 경로: 무료·열쇠 없는 공개 API 만 쓴다.
+     도보는 Valhalla 공개 서버(FOSSGIS, 실제 보도·골목), 차량은 OSRM 공개 서버.
+     둘 다 실패하면 직선 안내로 내려간다. 유료·과금·열쇠 필요한 경로 API 는 쓰지 않는다.
+   · 지도: 3D 낮은 띠(벽) + 짙은 테두리 + 민트→시안 발광 코어 + 진행 방향 화살표.
+   · HUD: 다음 회전·남은 거리·도착 시각 · 도보/차량 · 실시간 안내/종료.
+   · watchPosition 으로 위치를 따라가고 카메라가 진행 방향(pitch 60°)으로 붙는다.
+     사용자가 지도를 손으로 옮기면 추적을 멈추고 '내 위치 재추적'을 띄운다.
+   · 도착 반경 25m 안에 들면 도착 안내.
+   ══════════════════════════════════════════════════════════════════════ */
+const NAV = {
+  on: false, id: null, store: null, mode: 'foot', route: null,
+  live: false, watchId: null, follow: true, arrived: false,
+  reqSeq: 0, busy: false, offCount: 0, lastReroute: 0,
+  prog: null, lastBearing: null, lastCam: 0, geoWarned: false
+};
+const NAV_MODE_KEY = 'cafegap.navmode.v1';
+const NAV_ARRIVE_M = 25;
+const NAV_VIA = {
+  valhalla: 'Valhalla · 무료 공개 경로',
+  osrm: 'OSRM · 무료 공개 경로',
+  straight: '직선 안내 · 경로 서버 연결 실패'
+};
+
+/* ── 작은 도구 ─────────────────────────────────────────────── */
+function navFetchJson(url, ms) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      try { if (ctl) ctl.abort(); } catch (e) {}
+      reject(new Error('시간 초과'));
+    }, ms || 9000);
+    fetch(url, ctl ? { signal: ctl.signal } : undefined).then((r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then((j) => {
+      if (done) return;
+      done = true; clearTimeout(timer); resolve(j);
+    }).catch((e) => {
+      if (done) return;
+      done = true; clearTimeout(timer); reject(e);
+    });
+  });
+}
+/* Valhalla 는 polyline6(1e6). OSRM geojson 은 그대로 좌표 배열이다. */
+function navDecodePolyline6(str) {
+  const out = [];
+  let i = 0, lat = 0, lng = 0;
+  const s = String(str || '');
+  while (i < s.length) {
+    let b, shift = 0, result = 0;
+    do { b = s.charCodeAt(i++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20 && i <= s.length);
+    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+    shift = 0; result = 0;
+    do { b = s.charCodeAt(i++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20 && i <= s.length);
+    lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+    out.push([lng / 1e6, lat / 1e6]);
+  }
+  return out;
+}
+function navCum(coords) {
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) {
+    const a = { lat: coords[i - 1][1], lng: coords[i - 1][0] };
+    const b = { lat: coords[i][1], lng: coords[i][0] };
+    cum.push(cum[i - 1] + (haversine(a, b) || 0));
+  }
+  return cum;
+}
+function navBearing(a, b) {
+  const la1 = a.lat * Math.PI / 180, la2 = b.lat * Math.PI / 180;
+  const dl = (b.lng - a.lng) * Math.PI / 180;
+  const y = Math.sin(dl) * Math.cos(la2);
+  const x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl);
+  const d = Math.atan2(y, x) * 180 / Math.PI;
+  return (d + 360) % 360;
+}
+function navAngleMix(from, to, k) {
+  let d = ((to - from + 540) % 360) - 180;
+  return (from + d * k + 360) % 360;
+}
+function navPointAt(at) {
+  const r = NAV.route; if (!r || !r.coords || !r.coords.length) return null;
+  if (at <= 0) return r.coords[0];
+  if (at >= r.dist) return r.coords[r.coords.length - 1];
+  for (let i = 1; i < r.cum.length; i++) {
+    if (r.cum[i] >= at) {
+      const seg = Math.max(1e-6, r.cum[i] - r.cum[i - 1]);
+      const t = (at - r.cum[i - 1]) / seg;
+      const a = r.coords[i - 1], b = r.coords[i];
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+  }
+  return r.coords[r.coords.length - 1];
+}
+function navBearingAt(at) {
+  const p = navPointAt(at), q = navPointAt(Math.min(at + 30, (NAV.route && NAV.route.dist) || at + 30));
+  if (!p || !q) return 0;
+  const b = navBearing({ lat: p[1], lng: p[0] }, { lat: q[1], lng: q[0] });
+  return isNaN(b) ? 0 : b;
+}
+
+/* ── 안내 문장(한국어) ─────────────────────────────────────── */
+function navKoreanAction(t) {
+  const s = String(t || '').replace(/회전회전/g, '회전').replace(/\s+/g, ' ').trim();
+  if (!s) return '직진';
+  if (/목적지|도착/.test(s)) return '목적지 도착';
+  if (/회전교차로/.test(s)) return /진출|나가/.test(s) ? '회전교차로 진출' : '회전교차로 진입';
+  if (/유턴/.test(s)) return '유턴';
+  if (/급좌회전/.test(s)) return '급좌회전';
+  if (/급우회전/.test(s)) return '급우회전';
+  if (/계속 진행|직진/.test(s)) return '직진';
+  if (/좌회전|왼쪽/.test(s)) return '좌회전';
+  if (/우회전|오른쪽/.test(s)) return '우회전';
+  return s.length > 24 ? s.slice(0, 24) + '…' : s;
+}
+function navIconOf(text) {
+  const s = String(text || '');
+  if (/목적지|도착/.test(s)) return 'dest';
+  if (/회전교차로/.test(s)) return 'round';
+  if (/유턴/.test(s)) return 'uturn';
+  if (/급좌회전/.test(s)) return 'sharpleft';
+  if (/급우회전/.test(s)) return 'sharpright';
+  if (/좌회전|왼쪽/.test(s)) return 'left';
+  if (/우회전|오른쪽/.test(s)) return 'right';
+  return 'straight';
+}
+function navOsrmAction(m) {
+  const mod = String((m && m.modifier) || '');
+  const type = String((m && m.type) || '');
+  if (type === 'arrive') return '목적지 도착';
+  if (type === 'roundabout' || type === 'rotary') return '회전교차로';
+  if (/uturn/.test(mod)) return '유턴';
+  if (/sharp left/.test(mod)) return '급좌회전';
+  if (/sharp right/.test(mod)) return '급우회전';
+  if (/slight left/.test(mod)) return '좌회전';
+  if (/slight right/.test(mod)) return '우회전';
+  if (/left/.test(mod)) return '좌회전';
+  if (/right/.test(mod)) return '우회전';
+  if (/straight/.test(mod)) return '직진';
+  return '직진';
+}
+
+/* ── 경로 받기: Valhalla(도보) · OSRM(차량) → 서로 폴백 → 직선 ── */
+async function navValhallaRoute(a, b, mode) {
+  const body = {
+    locations: [{ lat: a.lat, lon: a.lng }, { lat: b.lat, lon: b.lng }],
+    costing: mode === 'foot' ? 'pedestrian' : 'auto',
+    directions_options: { language: 'ko-KR', units: 'kilometers' }
+  };
+  const url = 'https://valhalla1.openstreetmap.de/route?json=' + encodeURIComponent(JSON.stringify(body));
+  const d = await navFetchJson(url, 9000);
+  const trip = d && d.trip;
+  if (!trip || trip.status !== 0 || !trip.legs || !trip.legs[0] || !trip.legs[0].shape) throw new Error('valhalla');
+  const leg = trip.legs[0];
+  let coords = navDecodePolyline6(leg.shape).filter((c, i, arr) => i === 0 || haversine({ lat: arr[i - 1][1], lng: arr[i - 1][0] }, { lat: c[1], lng: c[0] }) > 0.3);
+  if (coords.length < 2) throw new Error('valhalla-shape');
+  const cum = navCum(coords);
+  const steps = [];
+  (leg.maneuvers || []).forEach((m) => {
+    const at = (m.begin_shape_index != null) ? (cum[Math.min(m.begin_shape_index, cum.length - 1)] || 0) : null;
+    if (at == null) return;
+    if (at < 1 && !/목적지|도착/.test(String(m.instruction || ''))) return;   // 출발 지점 안내는 뺀다
+    const text = navKoreanAction(m.instruction);
+    steps.push({ at, text, icon: navIconOf(text), road: (m.street_names && m.street_names[0]) || '' });
+  });
+  return {
+    coords, cum, dist: cum[cum.length - 1],
+    dur: Number(leg.summary && leg.summary.time) || Number(trip.summary && trip.summary.time) || 0,
+    steps, via: 'valhalla', mode
+  };
+}
+async function navOsrmRoute(a, b, mode) {
+  const prof = mode === 'foot' ? 'foot' : 'driving';
+  const url = 'https://router.project-osrm.org/route/v1/' + prof + '/'
+    + [a.lng, a.lat, b.lng, b.lat].join(';')
+    + '?overview=full&geometries=geojson&steps=true';
+  const d = await navFetchJson(url, 9000);
+  const r = d && d.code === 'Ok' && d.routes && d.routes[0];
+  if (!r || !r.geometry || !r.geometry.coordinates || r.geometry.coordinates.length < 2) throw new Error('osrm');
+  const coords = r.geometry.coordinates.map((c) => [c[0], c[1]]);
+  const cum = navCum(coords);
+  const steps = [];
+  let acc = 0;
+  const leg = (r.legs && r.legs[0]) || { steps: [] };
+  (leg.steps || []).forEach((st, i) => {
+    if (i > 0) {
+      const text = navOsrmAction(st.maneuver);
+      steps.push({ at: acc, text, icon: navIconOf(text), road: st.name || '' });
+    }
+    acc += Number(st.distance) || 0;
+  });
+  const dist = cum[cum.length - 1] || Number(r.distance) || 0;
+  /* OSRM 공개 서버의 도보 시간은 자동차 속도 기준이라 걷기 속도로 다시 계산한다 */
+  const dur = mode === 'foot' ? dist / 1.28 : (Number(r.duration) || dist / 7);
+  return { coords, cum, dist, dur, steps, via: 'osrm', mode };
+}
+function navStraightRoute(a, b) {
+  const coords = [[a.lng, a.lat], [b.lng, b.lat]];
+  const dist = haversine(a, b) || 0;
+  return { coords, cum: [0, dist], dist, dur: NAV.mode === 'foot' ? dist / 1.28 : dist / 6.9, steps: [], via: 'straight', mode: NAV.mode };
+}
+async function navFetchRoute(a, b, mode) {
+  const first = mode === 'foot' ? navValhallaRoute : navOsrmRoute;
+  const second = mode === 'foot' ? navOsrmRoute : navValhallaRoute;
+  try { return await first(a, b, mode); } catch (e) {
+    try { return await second(a, b, mode); } catch (e2) {
+      const s = navStraightRoute(a, b);
+      s.steps = [{ at: s.dist, text: '목적지 도착', icon: 'dest', road: '' }];
+      return s;
+    }
+  }
+}
+
+/* ── 3D 경로 레이어 ───────────────────────────────────────── */
+function navRibbon(coords, half) {
+  const lat0 = coords.reduce((n, c) => n + c[1], 0) / Math.max(1, coords.length);
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+  const P = coords.map((c) => [c[0] * kx, c[1] * ky]);
+  const L = [], R = [];
+  for (let i = 0; i < P.length; i++) {
+    const prev = P[Math.max(0, i - 1)], next = P[Math.min(P.length - 1, i + 1)];
+    let dx = next[0] - prev[0], dy = next[1] - prev[1];
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len; dy /= len;
+    const nx = -dy, ny = dx;
+    L.push([P[i][0] + nx * half, P[i][1] + ny * half]);
+    R.push([P[i][0] - nx * half, P[i][1] - ny * half]);
+  }
+  const ring = L.concat(R.reverse()).map((p) => [p[0] / kx, p[1] / ky]);
+  ring.push(ring[0]);
+  return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }] };
+}
+function navArrowImage() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.translate(32, 32);
+  g.beginPath();
+  g.moveTo(0, -21); g.lineTo(17, 15); g.lineTo(0, 6); g.lineTo(-17, 15); g.closePath();
+  const grad = g.createLinearGradient(0, -21, 0, 15);
+  grad.addColorStop(0, '#F2FFFB');
+  grad.addColorStop(1, '#8BFFE9');
+  g.fillStyle = grad;
+  g.shadowColor = 'rgba(0,40,32,.55)';
+  g.shadowBlur = 5;
+  g.fill();
+  return g.getImageData(0, 0, 64, 64);
+}
+function navAddArrowImage() {
+  const m = S.map;
+  if (!m || !m.addImage || m.hasImage && m.hasImage('nav-arrow')) return;
+  try {
+    const img = navArrowImage();
+    if (img) m.addImage('nav-arrow', img, { pixelRatio: 2 });
+  } catch (e) {}
+}
+function navLayerDefs() {
+  const dark = MAPS.dark;
+  const zW = (a, b, c) => ['interpolate', ['linear'], ['zoom'], 13, a, 16, b, 18, c];
+  return [
+    { id: 'nav3d', type: 'fill-extrusion', source: 'nav-3d',
+      paint: {
+        'fill-extrusion-color': dark ? '#10C79E' : '#0FA97B',
+        'fill-extrusion-opacity': 0.62,
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13, 0.8, 16, 2.2, 18, 3.4],
+        'fill-extrusion-base': 0
+      } },
+    { id: 'navGlow', type: 'line', source: 'nav-line',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': dark ? '#54FFD8' : '#17E8AE',
+        'line-width': zW(9, 22, 30),
+        'line-blur': zW(8, 16, 22),
+        'line-opacity': 0.40
+      } },
+    { id: 'navCasing', type: 'line', source: 'nav-line',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': dark ? '#031713' : '#053A31',
+        'line-width': zW(6, 14, 19),
+        'line-opacity': 0.55
+      } },
+    { id: 'navCore', type: 'line', source: 'nav-line',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-width': zW(3.5, 7.5, 10),
+        'line-gradient': ['linear', ['line-progress'], 0, '#1BF3B6', 0.52, '#2BD6FF', 1, '#C7FFF8']
+      } },
+    { id: 'navArrows', type: 'symbol', source: 'nav-line',
+      layout: {
+        'symbol-placement': 'line',
+        'symbol-spacing': 56,
+        'icon-image': 'nav-arrow',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.34, 17, 0.62],
+        'icon-rotation-alignment': 'map',
+        'icon-pitch-alignment': 'map',
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true
+      },
+      paint: { 'icon-opacity': 0.95 } }
+  ];
+}
+function navEnsureLayers() {
+  const m = S.map;
+  if (!m || !MAPK.styleOk) return false;
+  try {
+    navAddArrowImage();
+    if (!m.getSource('nav-line')) m.addSource('nav-line', { type: 'geojson', lineMetrics: true, data: emptyFC() });
+    if (!m.getSource('nav-3d')) m.addSource('nav-3d', { type: 'geojson', data: emptyFC() });
+    navLayerDefs().forEach((d) => { if (!m.getLayer(d.id)) m.addLayer(d); });
+    return true;
+  } catch (e) { return false; }
+}
+function navClearLayers() {
+  const m = S.map;
+  if (!m) return;
+  ['navArrows', 'navCore', 'navCasing', 'navGlow', 'nav3d'].forEach((id) => {
+    try { if (m.getLayer(id)) m.removeLayer(id); } catch (e) {}
+  });
+  ['nav-line', 'nav-3d'].forEach((id) => {
+    try { const src = m.getSource(id); if (src) m.removeSource(id); } catch (e) {}
+  });
+}
+function navDrawRoute() {
+  const m = S.map, r = NAV.route;
+  if (!m || !r) return;
+  if (!navEnsureLayers()) return;
+  const line = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.coords } };
+  try { m.getSource('nav-line').setData(line); } catch (e) {}
+  try { m.getSource('nav-3d').setData(navRibbon(r.coords, 3.2)); } catch (e) {}
+}
+
+/* ── HUD ─────────────────────────────────────────────────── */
+const NAV_ICON = {
+  straight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5V5.5"/><path d="m6.5 11 5.5-5.5L17.5 11"/></svg>',
+  right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20V9a4 4 0 0 1 4-4h8"/><path d="m16 2 4 3-4 3"/></svg>',
+  left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20V9a4 4 0 0 0-4-4H4"/><path d="m8 2-4 3 4 3"/></svg>',
+  sharpright: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20 17 8"/><path d="M10 8h7v7"/></svg>',
+  sharpleft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20 7 8"/><path d="M14 8H7v7"/></svg>',
+  uturn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20V9a4 4 0 0 0-8 0v4"/><path d="m6 10 3 3 3-3"/></svg>',
+  round: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 1 4 6.9"/><path d="M4 19v-5h5"/></svg>',
+  dest: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 5h12l-2.4 4L17 14H5"/></svg>'
+};
+const NAV_ROT = { straight: 0, right: 0, left: 0, sharpright: 0, sharpleft: 0, uturn: 0, round: 0, dest: 0 };
+
+function navMountHud(s) {
+  const hud = $('#navHud');
+  if (!hud) return;
+  $('#navDestName').textContent = s ? s.n : '매장';
+  hud.classList.add('on');
+  hud.classList.remove('arrived');
+  hud.setAttribute('aria-hidden', 'false');
+  navSetModeUI();
+  navHudBusy();
+}
+function navSetModeUI() {
+  $$('#navModeSeg button').forEach((b) => {
+    const on = b.dataset.nm === NAV.mode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+function navSetIco(kind) {
+  const el = $('#navIco');
+  if (!el) return;
+  el.innerHTML = NAV_ICON[kind] || NAV_ICON.straight;
+}
+function navHudBusy() {
+  $('#navDist').textContent = '—';
+  $('#navAct').textContent = '경로를 찾는 중…';
+  $('#navRoad').textContent = '';
+  $('#navRemain').textContent = '—';
+  $('#navTime').textContent = '—';
+  $('#navProg').style.width = '0%';
+  $('#navVia').textContent = '';
+  navSetIco('straight');
+}
+function navEtaText(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  const min = Math.max(1, Math.round(s / 60));
+  const t = new Date(Date.now() + s * 1000);
+  const hh = String(t.getHours()).padStart(2, '0'), mm = String(t.getMinutes()).padStart(2, '0');
+  const durTxt = min >= 60 ? Math.floor(min / 60) + '시간 ' + (min % 60) + '분' : min + '분';
+  return durTxt + ' · ' + hh + ':' + mm + ' 도착';
+}
+function navStepFor(at) {
+  const r = NAV.route;
+  if (!r) return null;
+  const list = r.steps || [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].at > at + 4) return { step: list[i], d: list[i].at - at };
+  }
+  return null;
+}
+function navHudRefresh() {
+  const r = NAV.route, hud = $('#navHud');
+  if (!r || !hud) return;
+  if (NAV.arrived) {
+    hud.classList.add('arrived');
+    $('#navDist').textContent = '0m';
+    $('#navAct').textContent = '목적지 도착';
+    $('#navRoad').textContent = NAV.store ? NAV.store.n : '';
+    $('#navRemain').textContent = '0m';
+    $('#navTime').textContent = '도착했습니다';
+    $('#navProg').style.width = '100%';
+    navSetIco('dest');
+    return;
+  }
+  const at = NAV.prog ? NAV.prog.at : 0;
+  const remain = Math.max(0, r.dist - at);
+  const nx = navStepFor(at);
+  const step = nx ? nx.step : { text: '목적지 도착', icon: 'dest', road: '' };
+  const toGo = nx ? nx.d : remain;
+  $('#navDist').textContent = toGo > 950 ? (toGo / 1000).toFixed(1) + 'km' : (toGo < 15 ? '곧' : Math.round(toGo / 10) * 10 + 'm');
+  $('#navAct').textContent = step.text;
+  $('#navRoad').textContent = step.road || '';
+  navSetIco(step.icon);
+  $('#navRemain').textContent = remain > 950 ? (remain / 1000).toFixed(1) + 'km' : Math.round(remain / 10) * 10 + 'm';
+  const speed = r.dur > 0 ? r.dist / r.dur : (NAV.mode === 'foot' ? 1.28 : 7);
+  $('#navTime').textContent = navEtaText(remain / Math.max(0.4, speed));
+  $('#navProg').style.width = Math.max(0, Math.min(100, (at / Math.max(1, r.dist)) * 100)) + '%';
+  $('#navVia').textContent = NAV_VIA[r.via] || '';
+}
+function navLiveState() {
+  const b = $('#navLive');
+  if (!b) return;
+  b.classList.toggle('live', !!NAV.live);
+  const sp = b.querySelector('span');
+  if (sp) sp.textContent = NAV.live ? '실시간 안내 중' : '실시간 안내';
+  b.setAttribute('aria-pressed', NAV.live ? 'true' : 'false');
+}
+function navFollowBtn(show) {
+  const el = $('#navFollow');
+  if (el) el.hidden = !show;
+}
+
+/* ── 진행 위치 계산 ──────────────────────────────────────── */
+function navProgress(pos) {
+  const r = NAV.route;
+  if (!r || !r.coords || !pos) return null;
+  const kx = 111320 * Math.cos(pos.lat * Math.PI / 180), ky = 110540;
+  let best = { d: Infinity, at: 0 };
+  for (let i = 0; i < r.coords.length - 1; i++) {
+    const a = r.coords[i], b = r.coords[i + 1];
+    const ax = (a[0] - pos.lng) * kx, ay = (a[1] - pos.lat) * ky;
+    const bx = (b[0] - pos.lng) * kx, by = (b[1] - pos.lat) * ky;
+    const dx = bx - ax, dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    let t = l2 ? -(ax * dx + ay * dy) / l2 : 0;
+    t = clamp(t, 0, 1);
+    const px = ax + dx * t, py = ay + dy * t;
+    const d = Math.hypot(px, py);
+    if (d < best.d) best = { d, at: r.cum[i] + (r.cum[i + 1] - r.cum[i]) * t };
+  }
+  return best;
+}
+
+/* ── 위치 추적 ───────────────────────────────────────────── */
+function navAskFix() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) { resolve(null); return; }
+    navigator.geolocation.getCurrentPosition((p) => {
+      const lat = p.coords.latitude, lng = p.coords.longitude;
+      S.myPos = { lat, lng }; S.myAcc = p.coords.accuracy; S.center = { lat, lng };
+      drawMe(); updateLocPill();
+      resolve(S.myPos);
+    }, () => resolve(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+  });
+}
+function navStartWatch() {
+  if (!navigator.geolocation) { NAV.live = false; navLiveState(); return; }
+  NAV.live = true; navLiveState();
+  if (NAV.watchId != null) return;
+  try {
+    NAV.watchId = navigator.geolocation.watchPosition(navOnFix, navOnFixErr,
+      { enableHighAccuracy: true, maximumAge: 1500, timeout: 20000 });
+  } catch (e) { NAV.live = false; navLiveState(); }
+}
+function navStopWatch() {
+  if (NAV.watchId != null) {
+    try { navigator.geolocation.clearWatch(NAV.watchId); } catch (e) {}
+    NAV.watchId = null;
+  }
+  NAV.live = false; navLiveState();
+}
+function navOnFixErr() {
+  NAV.live = false; navLiveState();
+  if (!NAV.geoWarned) { NAV.geoWarned = true; toast('현재 위치를 확인하지 못했습니다. 위치 권한을 확인해 주세요.'); }
+}
+function navOnFix(pos) {
+  if (!NAV.on || !pos || !pos.coords) return;
+  const lat = pos.coords.latitude, lng = pos.coords.longitude;
+  const prev = S.myPos;
+  S.myPos = { lat, lng }; S.myAcc = pos.coords.accuracy; S.center = { lat, lng };
+  drawMe(); updateLocPill();
+  if (!NAV.route) return;
+  const pr = navProgress(S.myPos);
+  if (!pr) return;
+  NAV.prog = pr;
+  NAV.offCount = pr.d > 50 ? NAV.offCount + 1 : 0;
+  navHudRefresh();
+  /* 도착: 남은 경로 25m 이내이거나 목적지 25m 반경 */
+  const toDest = haversine(S.myPos, { lat: NAV.store.y, lng: NAV.store.x });
+  const remain = NAV.route.dist - pr.at;
+  if (!NAV.arrived && (remain <= NAV_ARRIVE_M || (toDest != null && toDest <= NAV_ARRIVE_M))) navArrive();
+  /* 경로를 크게 벗어나면 세 번 확인 뒤 다시 계산(15초 간격) */
+  if (!NAV.arrived && NAV.offCount >= 3 && Date.now() - NAV.lastReroute > 15000) {
+    NAV.offCount = 0; NAV.lastReroute = Date.now();
+    navRoute(S.myPos, NAV.store, false);
+  }
+  if (NAV.follow && !NAV.arrived) navFollowCamera(prev, pr);
+}
+function navFollowCamera(prev, pr) {
+  const m = S.map;
+  if (!m) return;
+  const now = Date.now();
+  if (now - NAV.lastCam < 850) return;
+  NAV.lastCam = now;
+  let brg = NAV.lastBearing;
+  if (prev) {
+    const d = haversine(prev, S.myPos);
+    if (d != null && d > 2) brg = navBearing(prev, S.myPos);
+  }
+  if (brg == null) brg = navBearingAt(pr.at);
+  if (NAV.lastBearing != null) brg = navAngleMix(NAV.lastBearing, brg, 0.45);
+  NAV.lastBearing = brg;
+  const ahead = navPointAt(Math.min(pr.at + 55, NAV.route.dist)) || [S.myPos.lng, S.myPos.lat];
+  const z = clamp((m.getZoom() || 15) < 16.6 ? 17.1 : m.getZoom(), 16.6, 18);
+  S.silentView = true; S.flying = true;
+  try {
+    m.easeTo({ center: ahead, zoom: z, bearing: brg, pitch: 60, duration: 900, essential: true });
+  } catch (e) { S.silentView = false; S.flying = false; return; }
+  setTimeout(() => { S.silentView = false; S.flying = false; }, 950);
+  S.geoCentered = true; S.movedByUser = false;
+}
+function navUserMoved() {
+  if (!NAV.on) return;
+  if (NAV.follow) { NAV.follow = false; navFollowBtn(true); }
+}
+function navRecenter() {
+  if (!NAV.on) return;
+  NAV.follow = true; navFollowBtn(false);
+  if (NAV.prog) navFollowCamera(null, NAV.prog);
+  else if (S.myPos) { S.map.easeTo({ center: [S.myPos.lng, S.myPos.lat], zoom: 17, pitch: 60, duration: 700, essential: true }); }
+  toast('내 위치를 따라갑니다.');
+}
+function navArrive() {
+  NAV.arrived = true;
+  navHudRefresh();
+  navStopWatch();
+  NAV.follow = false; navFollowBtn(false);
+  toast('목적지에 도착했습니다. ' + (NAV.store ? NAV.store.n : ''));
+  try { if (navigator.vibrate) navigator.vibrate([80, 60, 120]); } catch (e) {}
+}
+
+/* ── 시작 · 종료 · 다시 계산 ─────────────────────────────── */
+function navMapCenter() {
+  if (S.map) { const c = S.map.getCenter(); return { lat: c.lat, lng: c.lng }; }
+  return S.center || { lat: 37.4664, lng: 126.8224 };
+}
+async function navRoute(from, store, fit) {
+  const seq = ++NAV.reqSeq;
+  NAV.busy = true;
+  const dest = { lat: store.y, lng: store.x };
+  const r = await navFetchRoute(from, dest, NAV.mode);
+  if (seq !== NAV.reqSeq || !NAV.on) return;
+  NAV.route = r; NAV.busy = false;
+  NAV.prog = navProgress(from) || { at: 0, d: 0 };
+  navDrawRoute();
+  navHudRefresh();
+  if (fit) navFitRoute();
+}
+function navFitRoute() {
+  const r = NAV.route, m = S.map;
+  if (!r || !m) return;
+  const hud = $('#navHud');
+  const top = (hud ? hud.getBoundingClientRect().height : 170) + 26;
+  const b = new maplibregl.LngLatBounds(r.coords[0], r.coords[0]);
+  r.coords.forEach((c) => b.extend(c));
+  const brg = navBearingAt(0);
+  let cam = null;
+  try {
+    cam = m.cameraForBounds(b, { padding: { top: top, bottom: 140, left: 44, right: 44 }, bearing: brg, pitch: MAPS.threeD ? 60 : 0, maxZoom: 17 });
+  } catch (e) {}
+  const opt = cam
+    ? { center: cam.center, zoom: Math.min(cam.zoom == null ? 15 : cam.zoom, 17), bearing: brg, pitch: MAPS.threeD ? 60 : 0 }
+    : { center: [r.coords[0][0], r.coords[0][1]], zoom: 15, bearing: brg, pitch: MAPS.threeD ? 60 : 0 };
+  S.silentView = true; S.flying = true;
+  try { m.easeTo(Object.assign(opt, { duration: 950, essential: true })); } catch (e) {}
+  setTimeout(() => { S.silentView = false; S.flying = false; }, 1000);
+  S.movedByUser = false; NAV.lastBearing = brg;
+}
+async function startNav(id, mode) {
+  const s = findStore(id);
+  if (!s || s.y == null || s.x == null) { toast('이 매장은 위치 정보가 없어 길안내를 할 수 없습니다.'); return; }
+  if (!S.map) { toast('지도가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도해 주세요.'); return; }
+  if (NAV.on) { NAV.reqSeq++; navStopWatch(); }
+  NAV.on = true; NAV.id = id; NAV.store = s; NAV.arrived = false;
+  NAV.offCount = 0; NAV.prog = null; NAV.geoWarned = false;
+  NAV.follow = true; NAV.lastBearing = null; NAV.busy = true;
+  NAV.mode = (mode === 'foot' || mode === 'driving') ? mode : ((store.get(NAV_MODE_KEY, 'foot') === 'driving') ? 'driving' : 'foot');
+  store.set(NAV_MODE_KEY, NAV.mode);
+  const dp = $('#detailPage');
+  if (dp) { dp.classList.remove('open'); dp.setAttribute('aria-hidden', 'true'); }
+  document.body.classList.add('navigating');
+  navMountHud(s);
+  navFollowBtn(false);
+  updateNavFab();
+  if (!S.myPos) await navAskFix();
+  const from = S.myPos || navMapCenter();
+  if (!NAV.dragBound && S.map) { S.map.on('dragstart', navUserMoved); NAV.dragBound = true; }
+  await navRoute(from, s, true);
+  if (!S.myPos) {
+    navLiveState();
+    toast('현재 위치를 확인하지 못해 지도 중심에서 안내합니다.');
+  } else if (!NAV.arrived) {
+    navStartWatch();
+  }
+  if (NAV.route && NAV.route.via === 'straight') toast('경로 서버에 연결하지 못해 직선으로 안내합니다.');
+}
+function stopNav() {
+  if (!NAV.on) return;
+  NAV.on = false; NAV.reqSeq++;
+  navStopWatch();
+  NAV.follow = true; NAV.arrived = false; NAV.route = null; NAV.prog = null;
+  document.body.classList.remove('navigating');
+  const hud = $('#navHud');
+  if (hud) { hud.classList.remove('on'); hud.classList.remove('arrived'); hud.setAttribute('aria-hidden', 'true'); }
+  navFollowBtn(false);
+  navClearLayers();
+  if (S.map) {
+    S.silentView = true; S.flying = true;
+    try { S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: MAPS.threeD ? -15 : 0, duration: 620, essential: true }); } catch (e) {}
+    setTimeout(() => { S.silentView = false; S.flying = false; }, 700);
+  }
+  updateNavFab();
+  render();
+}
+function navSwitchMode(mode) {
+  if (!NAV.on || (mode !== 'foot' && mode !== 'driving') || NAV.mode === mode) return;
+  NAV.mode = mode;
+  store.set(NAV_MODE_KEY, mode);
+  navSetModeUI();
+  const from = S.myPos || navMapCenter();
+  NAV.busy = true; navHudBusy();
+  navRoute(from, NAV.store, true).then(() => {
+    if (NAV.on && S.myPos && !NAV.arrived && !NAV.live) navStartWatch();
+  });
+  toast(mode === 'foot' ? '도보 경로로 안내합니다.' : '차량 경로로 안내합니다.');
+}
+function updateNavFab() {
+  const f = $('#navFab');
+  if (!f) return;
+  const s = S.selectedId ? findStore(S.selectedId) : null;
+  const dp = $('#detailPage');
+  const covered = dp && dp.classList.contains('open');
+  const show = !!(s && s.y != null && !NAV.on && !covered);
+  f.hidden = !show;
+  if (show) {
+    const nm = $('#navFabName');
+    if (nm) nm.textContent = s.n + ' 길안내';
+  }
+}
+function bindNavUI() {
+  const live = $('#navLive');
+  if (live) live.onclick = () => {
+    if (!NAV.on) return;
+    if (NAV.live) { navRecenter(); return; }
+    if (!S.myPos) navAskFix().then((p) => { if (p) navStartWatch(); });
+    else navStartWatch();
+    navRecenter();
+  };
+  const end = $('#navEnd');
+  if (end) end.onclick = stopNav;
+  const seg = $('#navModeSeg');
+  if (seg) seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) navSwitchMode(b.dataset.nm);
+  });
+  const rc = $('#navRecenter');
+  if (rc) rc.onclick = navRecenter;
+  const fab = $('#navFab');
+  if (fab) fab.onclick = () => { if (S.selectedId) startNav(S.selectedId); };
+  if (S.map) S.map.on('dragstart', navUserMoved);
+}
+/* 배포 검증용 상태(화면에는 영향 없음) */
+window.__navState = function () {
+  const r = NAV.route;
+  return {
+    on: NAV.on, live: NAV.live, follow: NAV.follow, mode: NAV.mode, arrived: NAV.arrived,
+    via: r && r.via, dist: r && Math.round(r.dist), dur: r && Math.round(r.dur),
+    steps: r && r.steps && r.steps.length,
+    remain: r && NAV.prog ? Math.round(r.dist - NAV.prog.at) : null,
+    off: NAV.prog ? Math.round(NAV.prog.d) : null,
+    hud: (function () { const h = $('#navHud'); return h ? h.className : null; })(),
+    layers: (function () {
+      try { return ['nav3d', 'navGlow', 'navCasing', 'navCore', 'navArrows'].filter((id) => S.map.getLayer(id)).length; } catch (e) { return 0; }
+    })(),
+    dest: NAV.store && NAV.store.n
+  };
+};
+window.__navFix = function (lat, lng, acc) {
+  navOnFix({ coords: { latitude: lat, longitude: lng, accuracy: acc || 8 } });
+  return window.__navState();
+};
 
 /* ── 위치 ── */
 async function locate(asked) {
