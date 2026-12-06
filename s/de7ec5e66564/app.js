@@ -2185,11 +2185,8 @@ const NAV = {
 };
 const NAV_MODE_KEY = 'cafegap.navmode.v1';
 const NAV_ARRIVE_M = 25;
-const NAV_VIA = {
-  valhalla: 'Valhalla · 무료 공개 경로',
-  osrm: 'OSRM · 무료 공개 경로',
-  straight: '직선 안내 · 경로 서버 연결 실패'
-};
+/* 화면에는 출처(Valhalla·OSRM)를 적지 않는다 — 경로가 실제 도로가 아닐 때만 알린다 */
+const NAV_VIA = { valhalla: '', osrm: '', straight: '직선 안내 · 경로 서버 연결 실패' };
 
 /* ── 작은 도구 ─────────────────────────────────────────────── */
 function navFetchJson(url, ms) {
