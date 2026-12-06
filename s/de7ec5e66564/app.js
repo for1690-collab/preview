@@ -3087,10 +3087,16 @@ function osmRefresh() {
   if (m.getZoom() < 15.2) return;
   let b;
   try { b = m.getBounds(); } catch (e) { return; }
+  /* 기울어진 3D 시점의 bounds 는 지평선까지 넓다 — 화면 가운데가 실제로 보는 곳이므로
+     중심 + 사방 60% 지점의 칸만 받는다(먼 지평선 칸까지 받지 않게 폭을 1.2km 로 제한). */
+  const la = (b.getNorth() + b.getSouth()) / 2, ln = (b.getEast() + b.getWest()) / 2;
+  const dLat = Math.min((b.getNorth() - b.getSouth()) / 2, 0.006);
+  const dLng = Math.min((b.getEast() - b.getWest()) / 2, 0.007);
   const keys = [];
-  const add = (la, ln) => { const k = osmCell(la, ln); if (keys.indexOf(k) < 0) keys.push(k); };
-  add(b.getSouth(), b.getWest()); add(b.getSouth(), b.getEast());
-  add(b.getNorth(), b.getWest()); add(b.getNorth(), b.getEast());
+  const add = (a, o) => { const k = osmCell(a, o); if (keys.indexOf(k) < 0) keys.push(k); };
+  add(la, ln);
+  add(la + dLat * 0.6, ln); add(la - dLat * 0.6, ln);
+  add(la, ln + dLng * 0.6); add(la, ln - dLng * 0.6);
   osmRender();
   let n = 0;
   keys.forEach((k) => {
