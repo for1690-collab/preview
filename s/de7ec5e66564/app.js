@@ -2732,6 +2732,15 @@ function navMapCenter() {
   if (S.map) { const c = S.map.getCenter(); return { lat: c.lat, lng: c.lng }; }
   return S.center || { lat: 37.4664, lng: 126.8224 };
 }
+/* GPS 가 없을 때 출발점: 지도 중심. 단 상세 화면이 매장으로 지도를 옮겨 두어
+   지도 중심이 목적지와 사실상 같으면(150m 이내) 지역 중심에서 안내한다. */
+function navOrigin(store) {
+  if (S.myPos) return S.myPos;
+  const c = navMapCenter();
+  const d = haversine(c, { lat: store.y, lng: store.x });
+  if (d != null && d < 150 && S.center) return { lat: S.center.lat, lng: S.center.lng };
+  return c;
+}
 async function navRoute(from, store, fit) {
   const seq = ++NAV.reqSeq;
   NAV.busy = true;
@@ -2781,8 +2790,16 @@ async function startNav(id, mode) {
   navFollowBtn(false);
   updateNavFab();
   if (!S.myPos) await navAskFix();
-  const from = S.myPos || navMapCenter();
+  const from = S.myPos || navOrigin(s);
   if (!NAV.dragBound && S.map) { S.map.on('dragstart', navUserMoved); NAV.dragBound = true; }
+  const direct = haversine(from, { lat: s.y, lng: s.x });
+  if (direct != null && direct < 30) {
+    document.body.classList.remove('navigating');
+    const h = $('#navHud'); if (h) { h.classList.remove('on'); h.setAttribute('aria-hidden', 'true'); }
+    NAV.on = false; updateNavFab();
+    toast(S.myPos ? ('지금 있는 곳에서 ' + Math.round(direct) + 'm, 이미 목적지 근처입니다.') : '이미 목적지 근처입니다.');
+    return;
+  }
   await navRoute(from, s, true);
   if (!S.myPos) {
     navLiveState();
