@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="auth.css?v=103">
+<link rel="stylesheet" href="auth.css?v=104">
 <style>
 :root{
   --ink:#101820; --sub:#5B6873; --faint:#8C99A6; --line:#E5EAEF;
@@ -70,7 +70,10 @@ body.map-dark .mseg button.on{background:#F3F6FA;color:#161B22}
 .roundbtn{width:44px;height:44px;border-radius:13px;background:#fff;box-shadow:0 4px 14px rgba(16,24,32,.14),0 0 0 1px rgba(16,24,32,.04);
   display:grid;place-items:center;color:var(--ink);transition:background .16s,color .16s}
 .roundbtn.on{background:var(--ink);color:#fff}
-body.map-failed #themeBtn,body.map-failed #tiltBtn,body.map-failed .mseg{display:none}
+/* 나침반 — 지금 방위를 가리키는 바늘, 누르면 북쪽(0°)으로 (v1.0.4) */
+.roundbtn.cmp{position:relative}
+.roundbtn.cmp .cmp-n{display:block;width:24px;height:24px;transform-origin:50% 50%;transition:transform .12s linear}
+body.map-failed #themeBtn,body.map-failed #tiltBtn,body.map-failed #compassBtn,body.map-failed .mseg{display:none}
 .roundbtn:active{transform:scale(.96)}
 .roundbtn.busy{color:var(--accent)}
 #geobanner{position:fixed;left:12px;right:64px;bottom:calc(var(--sheet-h) + 14px + var(--safe-b));z-index:19;
@@ -532,7 +535,7 @@ try{
       <path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9h2.2a2.6 2.6 0 0 1 0 5.2H16"/>
       <path d="M7 4.5c.6-.6.6-1.4 0-2M10.5 4.5c.6-.6.6-1.4 0-2M14 4.5c.6-.6.6-1.4 0-2"/>
     </svg>
-    <b>커피값</b><span class="ver">1.0.3</span>
+    <b>커피값</b><span class="ver">1.0.4</span>
   </div>
   <div id="locPill"><i class="dot"></i><span id="locText">위치 확인 중…</span></div>
   <button id="adminBtn" aria-label="관리자 모드">
@@ -541,6 +544,13 @@ try{
 </header>
 
 <div id="mapCtrls">
+  <button class="roundbtn cmp" id="compassBtn" aria-label="방위 초기화 (북쪽)" title="북쪽">
+    <svg class="cmp-n" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 2.4 15.5 12h-7Z" fill="#E5484D"/>
+      <path d="M12 21.6 8.5 12h7Z" fill="#8A94A3"/>
+      <circle cx="12" cy="12" r="2" fill="#fff"/>
+    </svg>
+  </button>
   <div class="mseg pitch" id="pitchSeg" role="group" aria-label="지도 각도">
     <button type="button" id="pitch2d" aria-pressed="false">2D</button>
     <button type="button" id="pitch3d" class="on" aria-pressed="true">3D</button>
@@ -649,8 +659,8 @@ try{
 
 <div id="toast"></div>
 
-<script src="secure-data.js?v=103" defer></script>
-<script src="auth.js?v=103" defer></script>
-<script src="app.js?v=103" defer></script>
+<script src="secure-data.js?v=104" defer></script>
+<script src="auth.js?v=104" defer></script>
+<script src="app.js?v=104" defer></script>
 </body>
 </html>

@@ -755,8 +755,8 @@ function setupMap() {
       attributionControl: false,          // 저작자 표기는 화면 아래 고정 칩(#mapCredits)으로 최소 표기
       fadeDuration: 120,
       maxPitch: 70,
-      pitchWithRotate: false,
-      dragRotate: false,
+      pitchWithRotate: false,             // 기울기는 2D|3D 버튼으로만 — 회전 제스처가 각도를 흔들지 않게
+      dragRotate: true,                  // 마우스·오른쪽 드래그로도 자유 회전 (v1.0.4)
       renderWorldCopies: false
     });
   } catch (e) {
@@ -780,12 +780,15 @@ function setupMap() {
     clearTimeout(MAPK.graceTimer);
     MAPK.graceTimer = setTimeout(() => { if (!MAPK.styleOk) mapStyleFailed(); }, 2500);
   });
-  try { m.touchZoomRotate.disableRotation(); m.keyboard.disableRotation(); } catch (e) {}
+  // 두 손가락으로 동서남북 자유 회전 (v1.0.4) — 회전을 꺼 두면 손가락으로 돌릴 방법이 없다
+  try { m.touchZoomRotate.enableRotation(); m.dragRotate.enable(); } catch (e) {}
+  m.on('rotate', updateCompass);
 
   // 사용자가 직접 옮겼을 때만 자동 추적을 멈춘다(프로그램 이동은 silentView·flying 으로 걸러진다)
   const markUser = () => { if (!S.silentView && !S.flying) S.movedByUser = true; };
   m.on('dragstart', markUser);
   m.on('zoomstart', markUser);
+  m.on('rotatestart', markUser);
   m.on('moveend', scheduleMarkers);
   m.on('zoomend', scheduleMarkers);
   m.on('moveend', osmSchedule);          // 건물·아파트 이름표는 지도가 멈춘 뒤에 받는다
@@ -797,6 +800,7 @@ function setupMap() {
     MAPK.ready = true; MAPK.busy = false;
     mapNotice(null);
     document.body.classList.add('map-ready');
+    updateCompass();
     try { drawMe(); drawRadiusCircle(); } catch (e) {}   // 타일이 없어도 내 위치 점은 뜨게
     try { drawMarkers(visibleStores()); } catch (e) {}
     try { replayView(); } catch (e) {}
@@ -1019,6 +1023,28 @@ function decorateStyle() {
   addDongNames();
 }
 
+/* 나침반 (v1.0.4) — 지금 방위를 바늘로 보여 주고, 누르면 북쪽(0°)으로 부드럽게 되돌린다 */
+function compassBearing() {
+  if (!S.map) return 0;
+  try { return ((S.map.getBearing() % 360) + 360) % 360; } catch (e) { return 0; }
+}
+function updateCompass() {
+  const b = $('#compassBtn'); if (!b) return;
+  const deg = compassBearing();
+  const n = b.querySelector('.cmp-n');
+  if (n) n.style.transform = 'rotate(' + (-deg).toFixed(1) + 'deg)';
+  const txt = deg < 0.5 ? '방위 초기화 (북쪽)' : '방위 초기화 · 지금 ' + Math.round(deg) + '도, 누르면 북쪽';
+  b.setAttribute('aria-label', txt);
+  b.setAttribute('title', deg < 0.5 ? '북쪽' : Math.round(deg) + '° · 누르면 북쪽');
+}
+function resetCompass() {
+  if (!S.map) return;
+  S.silentView = true;
+  try { S.map.easeTo({ bearing: 0, duration: 450, essential: true }); } catch (e) {}
+  setTimeout(() => { S.silentView = false; }, 500);
+  if (NAV.on) navUserMoved();          // 길안내 중이면 추적을 잠시 멈춰 방위가 곧바로 되돌아가지 않게
+}
+
 /* 각도(2D/3D)·야간 버튼 상태를 한곳에서 맞춘다 */
 function syncMapBtns() {
   const set = (id, on) => { const b = $('#' + id); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } };
@@ -1043,7 +1069,8 @@ function setMap3D(on) {
   syncMapBtns();
   if (!S.map || !MAPK.ready) return;
   try {
-    S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: MAPS.threeD ? -15 : 0, duration: 800, essential: true });
+    // 방위는 사용자가 돌려 둔 그대로 둔다 — 각도만 바꾼다(v1.0.4)
+    S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: compassBearing(), duration: 800, essential: true });
   } catch (e) {}
 }
 function restoreMapPrefs() {
@@ -2176,6 +2203,7 @@ function bindUI() {
   const tb = $('#themeBtn'); if (tb) tb.onclick = () => setMapTheme(!MAPS.dark);   // 야간 지도
   const p2 = $('#pitch2d'); if (p2) p2.onclick = () => setMap3D(false);             // 2D 각도
   const p3 = $('#pitch3d'); if (p3) p3.onclick = () => setMap3D(true);              // 3D 각도
+  const cb = $('#compassBtn'); if (cb) cb.onclick = resetCompass;                   // 나침반 — 북쪽으로
   const tt = $('#tiltBtn'); if (tt) tt.onclick = () => setMap3D(!MAPS.threeD);     // 옛 버튼 호환
   bindNavUI();                     // 길안내 HUD·매장 길안내 버튼
   osmCacheLoad();                  // 건물·아파트 이름표 캐시(기기 저장)
@@ -2805,7 +2833,7 @@ async function startNav(id, mode) {
   if (!S.myPos) await navAskFix();
   const from = S.myPos || navOrigin(s);
   NAV.from = { lat: from.lat, lng: from.lng };
-  if (!NAV.dragBound && S.map) { S.map.on('dragstart', navUserMoved); NAV.dragBound = true; }
+  if (!NAV.dragBound && S.map) { S.map.on('dragstart', navUserMoved); S.map.on('rotatestart', navUserMoved); NAV.dragBound = true; }
   const direct = haversine(from, { lat: s.y, lng: s.x });
   if (direct != null && direct < 30) {
     document.body.classList.remove('navigating');
@@ -2835,7 +2863,7 @@ function stopNav() {
   navClearLayers();
   if (S.map) {
     S.silentView = true; S.flying = true;
-    try { S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: MAPS.threeD ? -15 : 0, duration: 620, essential: true }); } catch (e) {}
+    try { S.map.easeTo({ pitch: MAPS.threeD ? 55 : 0, bearing: compassBearing(), duration: 620, essential: true }); } catch (e) {}
     setTimeout(() => { S.silentView = false; S.flying = false; }, 700);
   }
   updateNavFab();
@@ -2886,7 +2914,7 @@ function bindNavUI() {
   if (rc) rc.onclick = navRecenter;
   const fab = $('#navFab');
   if (fab) fab.onclick = () => { if (S.selectedId) startNav(S.selectedId); };
-  if (S.map) S.map.on('dragstart', navUserMoved);
+  if (S.map) { S.map.on('dragstart', navUserMoved); S.map.on('rotatestart', navUserMoved); }
 }
 /* 배포 검증용 상태(화면에는 영향 없음) */
 window.__navState = function () {
