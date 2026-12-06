@@ -368,6 +368,9 @@ body.navigating #mapCtrls{bottom:calc(18px + var(--safe-b))}
 body.navigating #mapCredits{bottom:calc(10px + var(--safe-b));opacity:.72}
 body.navigating #toast{bottom:calc(92px + var(--safe-b))}
 body.navigating #geobanner{display:none}
+/* 안내 중에는 카페 핀을 은은하게 눌러 경로가 주인공이 되게 (목적지 핀은 그대로) */
+body.navigating .mk2{opacity:.26;transition:opacity .3s}
+body.navigating .mk2.sel{opacity:1}
 
 #navHud{position:fixed;left:10px;right:10px;max-width:540px;margin:0 auto;top:calc(var(--safe-t) + 8px);z-index:45;border-radius:22px;
   padding:13px 13px 11px;color:#fff;transform:translateY(-145%);opacity:0;pointer-events:none;
@@ -648,6 +651,6 @@ try{
 
 <script src="secure-data.js?v=102" defer></script>
 <script src="auth.js?v=102" defer></script>
-<script src="app.js?v=102" defer></script>
+<script src="app.js?v=102&r=9" defer></script>
 </body>
 </html>

@@ -2791,6 +2791,7 @@ async function startNav(id, mode) {
   if (!S.map) { toast('지도가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도해 주세요.'); return; }
   if (NAV.on) { NAV.reqSeq++; navStopWatch(); }
   NAV.on = true; NAV.id = id; NAV.store = s; NAV.arrived = false; NAV.from = null;
+  S.selectedId = id;                 // 목적지 핀만 또렷하게 남기고 나머지는 눌러 둔다
   NAV.offCount = 0; NAV.prog = null; NAV.geoWarned = false;
   NAV.follow = true; NAV.lastBearing = null; NAV.busy = true;
   NAV.mode = (mode === 'foot' || mode === 'driving') ? mode : ((store.get(NAV_MODE_KEY, 'foot') === 'driving') ? 'driving' : 'foot');
